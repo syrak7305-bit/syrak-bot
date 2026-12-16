@@ -169,9 +169,10 @@ test('connectionReplaced gilt als fatal und verbindet nicht neu', async () => {
 test('Unbekannter Fehler führt zu einem Reconnect mit Backoff', async () => {
   const { manager, events } = createManager();
 
+  // 999 ist kein bekannter DisconnectReason und landet im generischen Backoff.
   await manager.handleConnectionUpdate({
     connection: 'close',
-    lastDisconnect: { error: { output: { statusCode: 500 } } },
+    lastDisconnect: { error: { output: { statusCode: 999 } } },
   });
 
   assert.equal(manager.hasPendingReconnect, true);
@@ -188,14 +189,14 @@ test('Backoff wächst mit jedem Fehlversuch', async () => {
 
   await manager.handleConnectionUpdate({
     connection: 'close',
-    lastDisconnect: { error: { output: { statusCode: 500 } } },
+    lastDisconnect: { error: { output: { statusCode: 999 } } },
   });
   await wait(900);
   const first = manager.attempts;
 
   await manager.handleConnectionUpdate({
     connection: 'close',
-    lastDisconnect: { error: { output: { statusCode: 500 } } },
+    lastDisconnect: { error: { output: { statusCode: 999 } } },
   });
   await wait(900);
 
@@ -208,7 +209,7 @@ test('Erfolgreiche Verbindung setzt den Versuchszähler zurück', async () => {
 
   await manager.handleConnectionUpdate({
     connection: 'close',
-    lastDisconnect: { error: { output: { statusCode: 500 } } },
+    lastDisconnect: { error: { output: { statusCode: 999 } } },
   });
   await wait(900);
 
@@ -353,4 +354,101 @@ test('isProcessAlive erkennt eine ungültige PID', () => {
   assert.equal(isProcessAlive(999999), false);
   assert.equal(isProcessAlive(0), false);
   assert.equal(isProcessAlive(-1), false);
+});
+
+/* -------------------------------------------------------------------------- */
+/*  QR-Code-Ausgabe (Regression: Bot blieb stumm bei "warte auf QR-Code")      */
+/* -------------------------------------------------------------------------- */
+
+test('Ohne onQr rendert der Manager den QR-Code selbst (Fallback)', async () => {
+  const rendered = [];
+
+  const { manager } = createManager({
+    onQr: null,
+    qrRenderer: (qr) => {
+      rendered.push(qr);
+      return true;
+    },
+  });
+
+  await manager.handleConnectionUpdate({ qr: 'QR-FALLBACK' });
+
+  assert.deepEqual(rendered, ['QR-FALLBACK'], 'Der Fallback-Renderer wurde nicht benutzt');
+  assert.equal(manager.status, 'qr');
+});
+
+test('onQr hat Vorrang vor dem Fallback-Renderer', async () => {
+  const rendered = [];
+
+  const { manager, events } = createManager({
+    qrRenderer: (qr) => {
+      rendered.push(qr);
+      return true;
+    },
+  });
+
+  await manager.handleConnectionUpdate({ qr: 'QR-CALLBACK' });
+
+  assert.deepEqual(events.qr, ['QR-CALLBACK']);
+  assert.deepEqual(rendered, [], 'Der Fallback lief, obwohl onQr vorhanden war');
+});
+
+test('Ein fehlerhaftes onQr fällt auf den Renderer zurück', async () => {
+  const rendered = [];
+
+  const { manager } = createManager({
+    onQr: () => {
+      throw new Error('kaputt');
+    },
+    qrRenderer: (qr) => {
+      rendered.push(qr);
+      return true;
+    },
+  });
+
+  await manager.handleConnectionUpdate({ qr: 'QR-RETTUNG' });
+
+  assert.deepEqual(rendered, ['QR-RETTUNG'], 'Der Fallback griff nicht');
+});
+
+test('qrCount zählt die ausgegebenen QR-Codes und wird bei open zurückgesetzt', async () => {
+  const { manager } = createManager();
+
+  await manager.handleConnectionUpdate({ qr: 'A' });
+  await manager.handleConnectionUpdate({ qr: 'B' });
+
+  assert.equal(manager.qrCount, 2);
+
+  await manager.handleConnectionUpdate({ connection: 'open' });
+
+  assert.equal(manager.qrCount, 0);
+  assert.equal(manager.status, 'open');
+});
+
+test('badSession (500) archiviert die Session und verbindet neu', async () => {
+  const { manager, events } = createManager();
+
+  await manager.handleConnectionUpdate({
+    connection: 'close',
+    lastDisconnect: { error: { output: { statusCode: 500 } } },
+  });
+
+  assert.equal(events.cleared, 1, 'Die Session wurde nicht archiviert');
+  assert.equal(manager.hasPendingReconnect, true);
+
+  await wait(1200);
+  assert.equal(events.started, 1);
+  manager.stop();
+});
+
+test('Ein Fehler in onOpen bricht den Manager nicht ab', async () => {
+  const { manager } = createManager({
+    onOpen: () => {
+      throw new Error('onOpen kaputt');
+    },
+  });
+
+  await manager.handleConnectionUpdate({ connection: 'open' });
+
+  assert.equal(manager.status, 'open');
 });

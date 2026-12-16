@@ -234,3 +234,103 @@ Fehlerbehandlung, Reconnect-Logik (simuliert), Anti-Loop-Schutz.
 **Nicht nachgewiesen:** eine echte WhatsApp-Verbindung mit echtem Telefon, und
 ein echter 24/7-Dauerbetrieb auf einem Server. Beides ist nur manuell bzw. auf
 einem VPS prüfbar; die Checkliste steht in `DEPLOYMENT.md`.
+
+---
+
+## 6. Nachtrag: Verbindungs- und QR-Reparatur (3.1.0, zweite Runde)
+
+### 6.1 Der eigentliche Grund für „bleibt bei Socket erstellt stehen“
+
+`index.js` übergab dem Connection-Manager einen **leeren** `onQr`-Callback:
+
+```js
+onQr: () => {
+  /* QR wird im Manager selbst ausgegeben */
+},
+```
+
+Der Kommentar war falsch. Der Manager gab den QR-Code nur aus, wenn **kein**
+`onQr` gesetzt war:
+
+```js
+if (onQr) onQr(qr);
+else logger.warn('QR-Code erhalten – bitte im Terminal scannen.');
+```
+
+Weil eine (leere) Funktion übergeben wurde, war der `else`-Zweig toter Code.
+Baileys lieferte den QR-Code, der Bot verwarf ihn stillschweigend und blieb bei
+„Socket erstellt – warte auf Verbindung/QR-Code …“ stehen.
+
+Erschwerend: `qrcode-terminal` war als Dependency deklariert, wurde aber
+nirgends importiert – es gab also überhaupt keinen Code, der einen QR-Code
+hätte zeichnen können.
+
+**Behoben durch:**
+- neues Modul `lib/qr.js` (`renderQr`, `isAvailable`, `getLoadError`),
+- `index.js` ruft `renderQr(qr)` jetzt wirklich auf,
+- der Manager hat einen **Fallback**: ohne `onQr` (oder wenn `onQr` wirft)
+  zeichnet er selbst. Zwei unabhängige Schichten, damit das nie wieder
+  stumm fehlschlägt.
+
+### 6.2 Weitere Verbindungsfehler
+
+| Fehler | Auswirkung | Fix |
+|---|---|---|
+| `start()` schloss den alten Socket nicht | Mehrere Sockets, doppelte Listener, drohendes `440` | Listener werden entfernt, `sock.end()` aufgerufen, `sock = null` |
+| `if (shuttingDown \|\| starting) return;` | Ein Reconnect, der während eines laufenden Starts eintraf, ging **verloren** → Bot blieb dauerhaft offline | `startQueued`-Flag; nach dem Start wird der vorgemerkte Start ausgeführt |
+| `badSession` (500) wurde wie ein unbekannter Fehler behandelt | Beschädigte Session blieb liegen → Endlos-Reconnect | Eigener Zweig: archivieren, dann neu verbinden |
+| `clearSession()` löschte `auth_info/` mit `rm -rf` | Session unwiederbringlich weg | `lib/session.js`: Ordner wird nach `auth_info.invalid-<Zeitstempel>` **umbenannt** |
+| Kein Erfolgs-Log bei `connection: open` | Verbindungsaufbau nicht erkennbar | `✅ WhatsApp-Verbindung hergestellt – Bot ist online.` |
+| Callbacks konnten den Manager abbrechen | Eine Exception in `onOpen`/`onQr`/`onClose` riss den Handler mit | Alle Callbacks in `try/catch` |
+| QR-Ausgabe ohne Kontext | Unklar, was zu tun ist | Log nennt Zähler und Menüpfad in WhatsApp |
+
+### 6.3 Die 31-vs-32-Frage
+
+**Es fehlt kein Befehl.** Nachgezählt mit dem echten Loader:
+
+```text
+Registry-Einträge (inkl. Aliase): 110
+Befehle gesamt:                   32
+davon versteckt:                  1   (!reload)
+sichtbar (Startanzeige):          31
+```
+
+`!reload` hat `hidden: true`, ist also ein Wartungsbefehl für den Owner und wird
+bewusst nicht in `!menu` und nicht in der Startanzeige gezählt. Die alte Zeile
+„… startet – 31 Befehle“ war nur irreführend. Sie lautet jetzt:
+
+```text
+SyrakBot 3.1.0 startet – 32 Befehle (31 sichtbar, 1 versteckt),
+110 Registry-Einträge inkl. Aliase, Präfix "!", Chat-Modus: dm
+```
+
+### 6.4 Neue und geänderte Tests
+
+| Datei | Änderung |
+|---|---|
+| `test/qr.test.js` | **neu**, 5 Tests: Rendering, leere/kaputte Eingaben, kaputter Ziel-Stream, Mehrfachaufruf |
+| `test/session.test.js` | **neu**, 6 Tests: Umbenennen statt Löschen, Inhalt bleibt erhalten, fehlender Ordner, Namenskollision |
+| `test/reconnect.test.js` | 20 → 26 Tests: QR-Fallback ohne `onQr`, Vorrang von `onQr`, fehlerhaftes `onQr`, `qrCount`, `badSession`, Exception in `onOpen`. Drei bestehende Tests nutzten `500` als „unbekannten Fehler“ – `500` ist aber `badSession`; sie verwenden jetzt `999` |
+
+### 6.5 Nachgewiesen mit echter Verbindung
+
+Der Start wurde gegen die echten WhatsApp-Server ausgeführt (temporärer
+Session-Ordner, keine fremde Session angefasst):
+
+```text
+SyrakBot 3.1.0 startet – 32 Befehle (31 sichtbar, 1 versteckt), 110 Registry-Einträge …
+Socket erstellt – warte auf Verbindung/QR-Code …
+Verbinde mit WhatsApp …
+QR-Code erhalten (#1) – bitte mit WhatsApp scannen: Einstellungen → Verknüpfte Geräte → Gerät verknüpfen.
+<31 Zeilen ASCII-QR, 536 Blockzeichen>
+```
+
+Der QR-Code wird also tatsächlich gezeichnet. Ein **Login** wurde nicht
+durchgeführt – dafür müsste ein echtes Telefon scannen. Diese Prüfung bleibt
+offen und wird hier nicht als bestanden behauptet.
+
+### 6.6 Teststand nach dieser Runde
+
+- `npm test` → **217 Tests, 217 bestanden, 0 fehlgeschlagen** (12 Suiten)
+- `npm run check` → 59 Dateien syntaktisch in Ordnung
+- `npm run commands` → 32 Befehle
