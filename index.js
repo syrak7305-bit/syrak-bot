@@ -23,8 +23,6 @@
  *  damit bestehende Tests und externe Skripte weiter funktionieren.
  */
 
-const fs = require('node:fs');
-const fsp = require('node:fs/promises');
 const path = require('node:path');
 
 const {
@@ -43,6 +41,8 @@ const { ConversationHistory } = require('./lib/chat-mode');
 const { ReminderService } = require('./lib/reminders');
 const { createHandler, IGNORED_CHAT_SUFFIXES } = require('./lib/handler');
 const { createConnectionManager } = require('./lib/connection-manager');
+const { renderQr } = require('./lib/qr');
+const { archiveSession } = require('./lib/session');
 const { acquireLock, releaseLock } = require('./lib/instance-lock');
 const { loadCommands, getUniqueCommands } = require('./lib/command-loader');
 const helpersApi = require('./lib/helpers');
@@ -68,6 +68,7 @@ let sock = null;
 let commands = new Map();
 let shuttingDown = false;
 let starting = false;
+let startQueued = false;
 let lockAcquired = false;
 let memoryTimer = null;
 let cleanupTimer = null;
@@ -207,16 +208,20 @@ handler = createHandler({
 /* -------------------------------------------------------------------------- */
 
 /**
- * Löscht den Session-Ordner (nach Logout).
+ * Archiviert die Session, statt sie zu löschen.
+ *
+ * Wird nur aufgerufen, wenn WhatsApp die Session für ungültig erklärt hat
+ * (401 loggedOut / 500 badSession). Die alten Dateien werden umbenannt, damit
+ * nichts unwiederbringlich verloren geht und ein neuer QR-Code erzeugt werden
+ * kann.
  *
  * @returns {Promise<void>}
  */
 async function clearSession() {
-  try {
-    await fsp.rm(config.sessionDir, { recursive: true, force: true });
-    logger.warn(`Session-Ordner "${config.sessionDir}" wurde gelöscht.`);
-  } catch (error) {
-    logger.error({ err: error }, 'Session-Ordner konnte nicht gelöscht werden');
+  const result = await archiveSession(config.sessionDir, { logger });
+
+  if (!result.archived && result.reason === 'missing') {
+    logger.debug('Keine Session zum Archivieren vorhanden.');
   }
 }
 
@@ -274,13 +279,20 @@ const connectionManager = createConnectionManager({
   start: () => start(),
   clearSession,
   onOpen: () => {
-    refreshBotIdentity();
+    const jids = refreshBotIdentity();
+    if (jids.length > 0) {
+      logger.info(
+        `Angemeldet als ${jids[0].split('@')[0].replace(/^(\d{4})\d+(\d{3})$/, '$1*****$2')} ` +
+          `(${jids.length} Identität(en) erkannt).`,
+      );
+    }
   },
-  onClose: () => {
-    /* Reconnect übernimmt der Manager */
+  onClose: (statusCode) => {
+    logger.debug({ statusCode }, 'Verbindung geschlossen – Reconnect übernimmt der Manager.');
   },
-  onQr: () => {
-    /* QR wird im Manager selbst ausgegeben */
+  onQr: (qr) => {
+    // Ohne diese Zeile blieb der Bot stumm bei „warte auf QR-Code“ stehen.
+    renderQr(qr);
   },
   onFatal: () => {
     shutdown('connection-replaced').catch(() => {});
@@ -333,12 +345,40 @@ async function handleMessagesUpsert(socket, payload) {
  * @returns {Promise<void>}
  */
 async function start() {
-  if (shuttingDown || starting) return;
+  if (shuttingDown) return;
+
+  // Läuft bereits ein Start? Dann nicht parallel einen zweiten Socket bauen,
+  // sondern einen erneuten Durchlauf vormerken. Sonst geht ein Reconnect
+  // verloren und der Bot bleibt dauerhaft offline.
+  if (starting) {
+    startQueued = true;
+    logger.debug('start() während eines laufenden Starts – wird vorgemerkt.');
+    return;
+  }
+
   starting = true;
 
   try {
     if (commands.size === 0) {
       loadAllCommands();
+    }
+
+    // Alten Socket sauber abräumen, bevor ein neuer entsteht. Ohne das sammeln
+    // sich Event-Listener an und mehrere Sockets konkurrieren um dieselbe
+    // Session (Disconnect 440).
+    if (sock) {
+      try {
+        sock.ev.removeAllListeners('connection.update');
+        sock.ev.removeAllListeners('messages.upsert');
+        sock.ev.removeAllListeners('creds.update');
+        sock.ev.removeAllListeners('groups.update');
+        sock.ev.removeAllListeners('group-participants.update');
+        sock.ev.removeAllListeners('call');
+        sock.end(undefined);
+      } catch (error) {
+        logger.debug({ err: error }, 'Alter Socket konnte nicht sauber geschlossen werden');
+      }
+      sock = null;
     }
 
     const { state, saveCreds } = await useMultiFileAuthState(config.sessionDir);
@@ -438,6 +478,15 @@ async function start() {
     logger.info('Socket erstellt – warte auf Verbindung/QR-Code …');
   } finally {
     starting = false;
+
+    if (startQueued) {
+      startQueued = false;
+      setImmediate(() => {
+        start().catch((error) => {
+          logger.error({ err: error }, 'Vorgemerkter Start fehlgeschlagen');
+        });
+      });
+    }
   }
 }
 
@@ -575,10 +624,17 @@ async function main() {
   startBackgroundTasks();
 
   loadAllCommands();
-  logger.info(
-    `SyrakBot ${config.version} startet – ${getUniqueCommandList().length} Befehle, ` +
-      `Präfix "${config.prefix}", Chat-Modus: ${config.chatMode.defaultMode}`,
-  );
+  {
+    const visible = getUniqueCommandList().length;
+    const total = getUniqueCommandList({ includeHidden: true }).length;
+    const hidden = total - visible;
+    logger.info(
+      `SyrakBot ${config.version} startet – ${total} Befehle` +
+        (hidden > 0 ? ` (${visible} sichtbar, ${hidden} versteckt)` : '') +
+        `, ${commands.size} Registry-Einträge inkl. Aliase, ` +
+        `Präfix "${config.prefix}", Chat-Modus: ${config.chatMode.defaultMode}`,
+    );
+  }
 
   await start();
 }
