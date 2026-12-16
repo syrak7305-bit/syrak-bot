@@ -1,7 +1,7 @@
 {
   "name": "syrak-bot",
-  "version": "2.0.0",
-  "description": "Modularer, 24/7-tauglicher WhatsApp-Gruppenbot auf Basis von @whiskeysockets/baileys",
+  "version": "3.0.0",
+  "description": "Modularer, 24/7-tauglicher WhatsApp-Gruppenbot mit optionalem KI-Chatmodus auf Basis von @whiskeysockets/baileys",
   "main": "index.js",
   "type": "commonjs",
   "engines": {
@@ -10,6 +10,8 @@
   "scripts": {
     "start": "node index.js",
     "dev": "node --watch index.js",
+    "test": "node --test test/*.test.js",
+    "check": "node scripts/check.js",
     "pm2:start": "pm2 start ecosystem.config.js",
     "pm2:stop": "pm2 stop ecosystem.config.js",
     "pm2:restart": "pm2 restart ecosystem.config.js",
@@ -21,13 +23,14 @@
     "bot",
     "baileys",
     "group-bot",
+    "ai",
+    "chatbot",
     "syrak"
   ],
   "author": "Syrak",
   "license": "MIT",
   "dependencies": {
     "@whiskeysockets/baileys": "^7.2.3",
-    "axios": "^1.7.9",
     "pino": "^9.6.0",
     "qrcode-terminal": "^0.12.0",
     "sharp": "^0.33.5"
