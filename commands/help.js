@@ -5,7 +5,7 @@
  * !help <befehl> – zeigt Details zu einem Befehl.
  */
 
-const CATEGORY_ORDER = ['Allgemein', 'Info', 'Moderation', 'Tools', 'Sonstiges'];
+const CATEGORY_ORDER = ['Allgemein', 'Info', 'Chat', 'Moderation', 'Gruppe', 'Tools', 'Sonstiges'];
 
 /**
  * @param {object[]} list
@@ -44,7 +44,7 @@ function badges(command) {
 
 module.exports = {
   name: 'help',
-  aliases: ['h', 'menu', 'commands'],
+  aliases: ['h', 'commands', 'hilfe'],
   description: 'Zeigt alle verfügbaren Befehle.',
   usage: '!help [befehl]',
   category: 'Allgemein',

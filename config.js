@@ -2,31 +2,36 @@
 
 /**
  * ============================================================================
- *  SyrakBot – Zentrale Konfiguration
+ *  SyrakBot 3.0 – Zentrale Konfiguration
  * ============================================================================
  *
- *  Alle Werte lassen sich entweder hier direkt oder (empfohlen) über
- *  Umgebungsvariablen setzen. Umgebungsvariablen haben immer Vorrang, damit
- *  du Secrets (z. B. Owner-Nummern) nicht in Git einchecken musst.
+ *  Alle Werte lassen sich über Umgebungsvariablen setzen (empfohlen) oder hier
+ *  als Standard hinterlegen. Umgebungsvariablen haben immer Vorrang.
  *
- *  Beispiel (.env oder PM2 ecosystem.config.js -> env):
- *    BOT_NAME=SyrakBot
- *    BOT_PREFIX=!
- *    OWNER_NUMBERS=4915112345678,4917098765432
- *    ALLOWED_GROUPS=120363012345678901@g.us
- *    COMMAND_COOLDOWN_MS=3000
+ *  Secrets (Owner-Nummern, API-Keys) gehören NICHT in Git, sondern in eine
+ *  `.env`-Datei oder in die Server-Konfiguration (PM2/systemd/Docker).
+ *  Eine Vorlage liegt in `.env.example`.
+ *
+ *  Die Datei lädt beim Start automatisch `./.env`, ohne gesetzte
+ *  Umgebungsvariablen zu überschreiben.
  */
 
+const path = require('path');
+const { loadEnv } = require('./lib/env');
+
+// .env laden, bevor irgendein Wert gelesen wird
+loadEnv();
+
 /**
- * Wandelt "a, b ,c" in ['a','b','c'] um.
+ * "a, b ,c" → ['a','b','c']
+ *
  * @param {string|undefined} value
  * @param {string[]} fallback
  * @returns {string[]}
  */
 function toList(value, fallback = []) {
-  if (value === undefined || value === null || String(value).trim() === '') {
-    return fallback;
-  }
+  if (value === undefined || value === null || String(value).trim() === '') return fallback;
+
   return String(value)
     .split(',')
     .map((entry) => entry.trim())
@@ -34,7 +39,8 @@ function toList(value, fallback = []) {
 }
 
 /**
- * Wandelt "true"/"1"/"ja"/"on" in true um.
+ * "true"/"1"/"ja"/"on" → true
+ *
  * @param {string|undefined} value
  * @param {boolean} fallback
  * @returns {boolean}
@@ -45,7 +51,8 @@ function toBool(value, fallback) {
 }
 
 /**
- * Zahl aus Env lesen, inkl. Fallback bei ungültigen Eingaben.
+ * Zahl aus Env lesen, mit Fallback bei ungültigen Eingaben.
+ *
  * @param {string|undefined} value
  * @param {number} fallback
  * @param {number} min
@@ -57,64 +64,85 @@ function toNumber(value, fallback, min = 0) {
   return parsed;
 }
 
+/**
+ * Entfernt alles außer Ziffern.
+ *
+ * @param {string} value
+ * @returns {string}
+ */
+function digitsOnly(value) {
+  return String(value || '').replace(/\D/g, '');
+}
+
+const dataDir = process.env.DATA_DIR || './data';
+
 const config = {
   /* ------------------------------------------------------------------ */
   /*  Identität                                                          */
   /* ------------------------------------------------------------------ */
 
-  /** Anzeigename des Bots (wird in !info, !help und im Sticker-Kontext genutzt) */
+  /** Version – wird in !about / !status angezeigt */
+  version: '3.0.0',
+
+  /** Anzeigename des Bots */
   botName: (process.env.BOT_NAME || 'SyrakBot').trim(),
 
-  /** Befehlspräfix – genau ein Zeichen oder eine kurze Zeichenkette */
+  /** Befehlspräfix */
   prefix: process.env.BOT_PREFIX || '!',
 
   /**
    * Owner-Nummern im internationalen Format, ohne "+", ohne Leerzeichen.
-   * Beispiel: ['4915112345678']
-   * Owner dürfen alles: Cooldowns ignorieren, Admin-Befehle ausführen,
-   * den Bot in Gruppen verwalten.
+   * Beispiel: OWNER_NUMBERS=4915112345678
    */
   ownerNumbers: toList(process.env.OWNER_NUMBERS, []),
 
-  /** Name, der in der Kontaktkarte von !owner angezeigt wird */
+  /**
+   * Zusätzliche Owner-Identitäten als LID (`…@lid`).
+   * WhatsApp verwendet in Gruppen zunehmend LIDs statt Telefonnummern.
+   * Wenn der Owner in Gruppen nicht erkannt wird, hier die LID eintragen.
+   */
+  ownerLids: toList(process.env.OWNER_LIDS, []),
+
+  /** Name in der Kontaktkarte von !owner */
   ownerDisplayName: process.env.OWNER_NAME || 'SyrakBot Owner',
+
+  /** Kontakt für !support (z. B. eine Nummer oder ein Link) */
+  supportContact: process.env.SUPPORT_CONTACT || '',
+
+  /** Repository-Link für !about */
+  repoUrl: process.env.REPO_URL || 'https://github.com/syrak7305-bit/syrak-bot',
 
   /* ------------------------------------------------------------------ */
   /*  Gruppen-Betrieb                                                    */
   /* ------------------------------------------------------------------ */
 
-  /**
-   * Whitelist für Gruppen.
-   *  - Leeres Array  -> der Bot arbeitet in ALLEN Gruppen, in die er
-   *                     eingeladen wurde (Standard).
-   *  - Gefülltes Array -> nur diese Gruppen werden bedient.
-   *
-   * Akzeptiert sowohl die vollständige JID ("1203630...@g.us") als auch
-   * nur den numerischen Teil ("1203630...").
-   */
+  /** Leer = alle Gruppen. Gefüllt = nur diese (JID oder reine Zahl). */
   allowedGroups: toList(process.env.ALLOWED_GROUPS, []),
 
-  /** Gruppen, in denen der Bot komplett stumm bleibt (Blacklist) */
+  /** Gruppen, in denen der Bot komplett stumm bleibt */
   blockedGroups: toList(process.env.BLOCKED_GROUPS, []),
 
-  /** Bot reagiert nur auf Nachrichten, die mit dem Präfix beginnen */
+  /** Bot reagiert nur auf Nachrichten mit Präfix */
   prefixRequired: toBool(process.env.PREFIX_REQUIRED, true),
 
-  /** Auf unbekannte Befehle antworten (in großen Gruppen ggf. abschalten) */
-  replyToUnknownCommands: toBool(process.env.REPLY_TO_UNKNOWN_COMMANDS, false),
+  /** Auf unbekannte Befehle antworten */
+  replyToUnknownCommands: toBool(process.env.REPLY_TO_UNKNOWN_COMMANDS, true),
 
   /* ------------------------------------------------------------------ */
-  /*  Rate-Limiting / Cooldown                                           */
+  /*  Rate-Limiting                                                      */
   /* ------------------------------------------------------------------ */
 
-  /** Mindestabstand zwischen zwei Befehlen desselben Nutzers in ms */
+  /** Mindestabstand zwischen zwei Befehlen desselben Nutzers (ms) */
   commandCooldownMs: toNumber(process.env.COMMAND_COOLDOWN_MS, 3000),
 
   /** Owner sind vom Cooldown ausgenommen */
   ownerBypassCooldown: toBool(process.env.OWNER_BYPASS_COOLDOWN, true),
 
-  /** Maximale Anzahl Mentions, die !tagall in den Text schreibt */
+  /** Maximale Anzahl Mentions für !tagall */
   maxTagCount: toNumber(process.env.MAX_TAG_COUNT, 100, 1),
+
+  /** Maximale Laufzeit eines einzelnen Befehls (ms) */
+  commandTimeoutMs: toNumber(process.env.COMMAND_TIMEOUT_MS, 30000, 1000),
 
   /* ------------------------------------------------------------------ */
   /*  Verbindung / Session                                               */
@@ -123,41 +151,167 @@ const config = {
   /** Ordner für die WhatsApp-Session (nicht einchecken!) */
   sessionDir: process.env.SESSION_DIR || './auth_info',
 
-  /** pino-Log-Level: trace | debug | info | warn | error | fatal | silent */
+  /** pino-Log-Level */
   logLevel: process.env.LOG_LEVEL || 'info',
 
-  /** Immer online erscheinen (für 24/7-Betrieb sinnvoll) */
+  /** Immer online erscheinen */
   markOnlineOnConnect: toBool(process.env.MARK_ONLINE, true),
 
-  /** Kompletten Chatverlauf beim Verbinden synchronisieren (mehr RAM!) */
+  /** Kompletten Chatverlauf synchronisieren (mehr RAM) */
   syncFullHistory: toBool(process.env.SYNC_FULL_HISTORY, false),
 
-  /** Wartezeit zwischen Reconnect-Versuchen (Basis für Backoff) */
+  /** Wartezeit zwischen Reconnect-Versuchen */
   reconnectBaseDelayMs: toNumber(process.env.RECONNECT_BASE_DELAY_MS, 2000, 500),
 
   /** Maximales Reconnect-Intervall */
   reconnectMaxDelayMs: toNumber(process.env.RECONNECT_MAX_DELAY_MS, 60000, 5000),
 
-  /** Timeout für einzelne WhatsApp-Queries */
+  /** Timeout für WhatsApp-Queries */
   defaultQueryTimeoutMs: toNumber(process.env.QUERY_TIMEOUT_MS, 60000, 5000),
 
-  /** Grupp-Metadaten-Cache (ms) – reduziert API-Aufrufe bei Admin-Checks */
+  /** Gruppen-Metadaten-Cache (ms) */
   groupMetadataCacheMs: toNumber(process.env.GROUP_CACHE_MS, 60000, 0),
+
+  /**
+   * Eigene Nachrichten verarbeiten?
+   *
+   * false (Standard): Der Bot ignoriert alles, was von der eigenen Nummer
+   * kommt. Sicher, aber man kann den Bot nicht von der eigenen Nummer aus
+   * steuern.
+   *
+   * true: Der Bot verarbeitet auch eigene Nachrichten. Nachrichten, die der
+   * Bot selbst gesendet hat, werden trotzdem erkannt und übersprungen.
+   * Nützlich zum Testen – bewusst einschalten.
+   */
+  processOwnMessages: toBool(process.env.PROCESS_OWN_MESSAGES, false),
+
+  /** Auch `append`-Events (Offline-Historie) verarbeiten */
+  processAppend: toBool(process.env.PROCESS_APPEND, false),
+
+  /**
+   * Baileys soll eigene Events emittieren. Wird nur gebraucht, wenn
+   * `processOwnMessages` aktiv ist.
+   */
+  emitOwnEvents: toBool(process.env.EMIT_OWN_EVENTS, false),
+
+  /* ------------------------------------------------------------------ */
+  /*  Daten / Persistenz                                                 */
+  /* ------------------------------------------------------------------ */
+
+  /** Verzeichnis für Laufzeitdaten (gitignored) */
+  dataDir,
+
+  /** Zustandsdatei (Chat-Modus, Regeln, Erinnerungen …) */
+  stateFile: process.env.STATE_FILE || path.join(dataDir, 'state.json'),
+
+  /** Lock-Datei gegen Doppelstart */
+  lockFile: process.env.LOCK_FILE || path.join(dataDir, 'bot.lock'),
+
+  /* ------------------------------------------------------------------ */
+  /*  Überwachung                                                        */
+  /* ------------------------------------------------------------------ */
+
+  /** Intervall der Speicherprüfung (ms) */
+  memoryCheckIntervalMs: toNumber(process.env.MEMORY_CHECK_INTERVAL_MS, 5 * 60 * 1000, 10000),
+
+  /** Ab dieser RSS-Größe wird gewarnt */
+  memoryWarnBytes: toNumber(process.env.MEMORY_WARN_MB, 512, 64) * 1024 * 1024,
+
+  /* ------------------------------------------------------------------ */
+  /*  KI (austauschbar)                                                  */
+  /* ------------------------------------------------------------------ */
+
+  ai: {
+    /** openai | ollama | none */
+    provider: (process.env.AI_PROVIDER || 'none').toLowerCase(),
+
+    /** Basis-URL der OpenAI-kompatiblen API */
+    baseUrl:
+      process.env.AI_BASE_URL ||
+      (process.env.AI_PROVIDER === 'ollama' ? 'http://127.0.0.1:11434/v1' : 'https://api.openai.com/v1'),
+
+    /** API-Key – ausschließlich aus der Umgebung! */
+    apiKey: process.env.AI_API_KEY || '',
+
+    /** Modellname */
+    model: process.env.AI_MODEL || '',
+
+    /** Maximale Antwortlänge in Tokens */
+    maxTokens: toNumber(process.env.AI_MAX_TOKENS, 400, 32),
+
+    /** Kreativität (0–2) */
+    temperature: (() => {
+      const value = Number(process.env.AI_TEMPERATURE);
+      return Number.isFinite(value) && value >= 0 && value <= 2 ? value : 0.7;
+    })(),
+
+    /** Timeout pro Anfrage (ms) */
+    timeoutMs: toNumber(process.env.AI_TIMEOUT_MS, 30000, 2000),
+  },
+
+  /* ------------------------------------------------------------------ */
+  /*  Chat-Modus                                                         */
+  /* ------------------------------------------------------------------ */
+
+  chatMode: {
+    /**
+     * Standard-Zustand, wenn ein Chat noch nie umgeschaltet wurde:
+     *   off  – überall aus (muss mit !chat on aktiviert werden)
+     *   dm   – im Privatchat an, in Gruppen aus  (Standard)
+     *   all  – überall an
+     */
+    defaultMode: (process.env.CHAT_MODE_DEFAULT || 'dm').toLowerCase(),
+
+    /** Mindestabstand zwischen zwei KI-Antworten pro Chat (ms) */
+    cooldownMs: toNumber(process.env.CHAT_COOLDOWN_MS, 8000, 0),
+
+    /** Maximale KI-Antworten pro Chat und Stunde */
+    maxPerHour: toNumber(process.env.CHAT_MAX_PER_HOUR, 30, 1),
+
+    /** Zusätzliche Anreden, auf die der Bot in Gruppen hört */
+    aliases: toList(process.env.CHAT_ALIASES, []),
+
+    /** Eigenes System-Prompt (überschreibt den Standard) */
+    systemPrompt: process.env.AI_SYSTEM_PROMPT || '',
+  },
+
+  /* ------------------------------------------------------------------ */
+  /*  Erinnerungen                                                       */
+  /* ------------------------------------------------------------------ */
+
+  reminders: {
+    /** Maximale Anzahl offener Erinnerungen pro Chat */
+    maxPerChat: toNumber(process.env.REMINDERS_MAX_PER_CHAT, 20, 1),
+  },
+
+  /* ------------------------------------------------------------------ */
+  /*  Begrüßung / Abschied                                               */
+  /* ------------------------------------------------------------------ */
+
+  welcome: {
+    defaultWelcome:
+      process.env.WELCOME_TEXT ||
+      '👋 Willkommen {user} in *{group}*! Du bist Mitglied Nummer {count}.',
+    defaultGoodbye:
+      process.env.GOODBYE_TEXT || '👋 {user} hat *{group}* verlassen. Alles Gute!',
+    /** Verzögerung, bevor die Nachricht rausgeht (ms) */
+    delayMs: toNumber(process.env.WELCOME_DELAY_MS, 2000, 0),
+  },
 
   /* ------------------------------------------------------------------ */
   /*  Feature-Einstellungen                                              */
   /* ------------------------------------------------------------------ */
 
-  /** Sprache für !wiki (Wikipedia-Subdomain) */
+  /** Sprache für !wiki / !define */
   wikiLang: (process.env.WIKI_LANG || 'de').toLowerCase(),
 
   /** Standard-Sprache für !weather */
   weatherLang: (process.env.WEATHER_LANG || 'de').toLowerCase(),
 
-  /** Zeitzone für Zeitangaben in !info / !ping */
+  /** Zeitzone für Zeitangaben */
   timeZone: process.env.TIME_ZONE || 'Europe/Berlin',
 
-  /** Sticker-Metadaten (werden von WhatsApp aktuell nur teilweise genutzt) */
+  /** Sticker-Metadaten */
   sticker: {
     packName: process.env.STICKER_PACK || 'SyrakBot',
     author: process.env.STICKER_AUTHOR || 'Syrak',
@@ -171,7 +325,7 @@ const config = {
 };
 
 /* ---------------------------------------------------------------------- */
-/*  Validierung – harte Fehler sofort beim Start melden                    */
+/*  Validierung                                                            */
 /* ---------------------------------------------------------------------- */
 
 if (!config.botName) {
@@ -190,28 +344,26 @@ if (!Number.isFinite(config.commandCooldownMs)) {
   config.commandCooldownMs = 3000;
 }
 
-/* ---------------------------------------------------------------------- */
-/*  Hilfsfunktionen für die Konfiguration                                  */
-/* ---------------------------------------------------------------------- */
-
-/**
- * Entfernt alles außer Ziffern aus einer Telefonnummer.
- * @param {string} value
- * @returns {string}
- */
-function digitsOnly(value) {
-  return String(value || '').replace(/\D/g, '');
+if (!['off', 'dm', 'all'].includes(config.chatMode.defaultMode)) {
+  config.chatMode.defaultMode = 'dm';
 }
 
+/* ---------------------------------------------------------------------- */
+/*  Hilfsfunktionen                                                        */
+/* ---------------------------------------------------------------------- */
+
 /**
- * Prüft, ob eine Gruppen-JID in einer Liste (JID oder reine Zahl) enthalten ist.
+ * Ist eine Gruppen-JID in einer Liste (JID oder reine Zahl) enthalten?
+ *
  * @param {string} jid
  * @param {string[]} list
  * @returns {boolean}
  */
 function jidInList(jid, list) {
   if (!jid || !Array.isArray(list) || list.length === 0) return false;
+
   const numeric = digitsOnly(String(jid).split('@')[0]);
+
   return list.some((entry) => {
     const entryString = String(entry).trim();
     if (entryString === jid) return true;
@@ -220,7 +372,8 @@ function jidInList(jid, list) {
 }
 
 /**
- * Prüft, ob eine Gruppe bedient werden darf.
+ * Darf die Gruppe bedient werden?
+ *
  * @param {string} chatId
  * @returns {boolean}
  */
@@ -231,23 +384,51 @@ function isGroupAllowed(chatId) {
 }
 
 /**
- * Prüft, ob eine Nummer/JID zum Owner gehört.
+ * Gehört eine Nummer/JID zum Bot-Owner?
+ *
+ * Prüft Telefonnummern **und** LIDs, weil WhatsApp in Gruppen je nach
+ * Einstellung nur die LID liefert.
+ *
  * @param {string} jid
  * @returns {boolean}
  */
 function isOwnerJid(jid) {
   if (!jid) return false;
-  const numeric = digitsOnly(String(jid).split('@')[0]);
+
+  const value = String(jid).trim();
+  const numeric = digitsOnly(value.split('@')[0]);
   if (!numeric) return false;
-  return config.ownerNumbers.some((owner) => digitsOnly(owner) === numeric);
+
+  if (config.ownerNumbers.some((owner) => digitsOnly(owner) === numeric)) return true;
+
+  // LID-Vergleich: exakt oder über den numerischen Teil
+  return config.ownerLids.some((lid) => {
+    const lidString = String(lid).trim();
+    if (lidString === value) return true;
+    return digitsOnly(lidString.split('@')[0]) === numeric;
+  });
 }
 
-// Wichtig: dieselbe Objektreferenz exportieren, damit die Prüffunktionen
-// und der exportierte Config-Block immer denselben Zustand sehen.
+/**
+ * Ist eine KI konfiguriert?
+ *
+ * @returns {boolean}
+ */
+function isAiConfigured() {
+  const provider = String(config.ai.provider || 'none').toLowerCase();
+
+  if (provider === 'none') return false;
+  if (provider === 'ollama') return Boolean(config.ai.baseUrl && config.ai.model);
+
+  return Boolean(config.ai.apiKey && config.ai.model && config.ai.baseUrl);
+}
+
+// Dieselbe Objektreferenz exportieren, damit Prüffunktionen und Config-Block
+// immer denselben Zustand sehen.
 module.exports = Object.assign(config, {
   isGroupAllowed,
   isOwnerJid,
+  isAiConfigured,
   jidInList,
   digitsOnly,
 });
-

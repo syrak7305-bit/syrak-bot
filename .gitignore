@@ -15,6 +15,10 @@ sessions/
 .env.*
 !.env.example
 
+# Laufzeitdaten (Zustand, Erinnerungen, Instanz-Lock)
+data/
+*.lock
+
 # Logs
 logs/
 *.log
