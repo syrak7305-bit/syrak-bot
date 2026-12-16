@@ -1,4 +1,4 @@
-# SyrakBot 3.0 🤖
+# SyrakBot 3.1 🤖
 
 Ein modularer, stabiler WhatsApp-Gruppenbot auf Basis von
 [`@whiskeysockets/baileys`](https://github.com/WhiskeySockets/Baileys) – gebaut für den
@@ -11,8 +11,13 @@ Abstürze werden abgefangen, die Session bleibt über Neustarts hinweg erhalten 
 optionaler **KI-Chatmodus** erlaubt natürliche Gespräche, ohne dass der Bot ungefragt
 auf jede Nachricht antwortet.
 
+> **Neu in 3.1:** Owner-Erkennung repariert (eigenes Konto = Owner, robuste
+> Nummern-Normalisierung, `OWNER_JIDS`, LID↔Telefonnummer), `!sticker` und die
+> Moderationsbefehle wieder funktionsfähig, Alias-Konflikt „kontakt“ gelöst,
+> 200 automatisierte Tests.
+>
 > **Neu in 3.0:** 32 Befehle statt 11, modulare `lib/`-Architektur, KI-Chatmodus,
-> Rechte-System pro Befehl, 171 automatisierte Tests, vollständige
+> Rechte-System pro Befehl, vollständige
 > Deployment-Dokumentation ([`DEPLOYMENT.md`](DEPLOYMENT.md)).
 
 ---
@@ -53,7 +58,7 @@ umgestellt und um Fehlerbehandlung ergänzt.
 | Rechte | global (Owner/Admin) | **pro Befehl** deklariert (`ownerOnly`, `adminOnly`, `groupOnly`, `botAdminOnly`) |
 | KI | – | **Chatmodus** + `!summarize`, `!write`, `!translate` |
 | Persistenz | keine | atomares JSON (`data/state.json`) für Regeln, Begrüßung, Erinnerungen |
-| Tests | keine | **171 automatisierte Tests** in 8 Suites |
+| Tests | keine | **200 automatisierte Tests** in 10 Suites |
 | Instanzschutz | – | **PID-Lock** verhindert Doppelstart |
 | Logging | `console.log` | **pino** mit Redaction sensibler Felder |
 | Doku | README | README + [`DEPLOYMENT.md`](DEPLOYMENT.md) + [`.env.example`](.env.example) |
@@ -146,7 +151,7 @@ syrak-bot/
 │   ├── check.js             # Syntaxprüfung aller JS-Dateien
 │   └── dump-commands.js     # Entwicklerhilfe: Befehlsliste ausgeben
 │
-├── test/                    # 8 Test-Suites, 171 Tests
+├── test/                    # 10 Test-Suites, 200 Tests
 │   ├── helpers/harness.js   # Testumgebung mit Fake-Socket
 │   ├── legacy-commands.test.js
 │   ├── new-commands.test.js
@@ -177,7 +182,7 @@ npm install --omit=dev
 # 3. Konfiguration anlegen
 cp .env.example .env
 chmod 600 .env
-nano .env          # mindestens OWNER_NUMBERS setzen
+nano .env          # optional: OWNER_NUMBERS setzen (siehe Owner-Erkennung)
 
 # 4. Prüfen und starten
 npm run check      # Syntaxprüfung
@@ -214,11 +219,46 @@ Eine vollständige, kommentierte Vorlage mit allen 54 Variablen liegt in
 | `BOT_NAME` | `SyrakBot` | Anzeigename; wird im Chatmodus als Ansprache erkannt |
 | `BOT_PREFIX` | `!` | Befehlspräfix |
 | `OWNER_NAME` | `SyrakBot Owner` | Name in der Kontaktkarte von `!owner` |
-| `OWNER_NUMBERS` | *(leer)* | **Pflicht für Owner-Befehle.** Kommagetrennte Nummern ohne `+`, z. B. `4915112345678` |
-| `OWNER_LIDS` | *(leer)* | Alternative LIDs des Owners (`123456789012345@lid`) |
+| `OWNER_NUMBERS` | *(leer)* | Owner-Telefonnummern. `+49 151 12345678`, `0151 12345678`, `0049…` und `4915112345678` werden **alle** korrekt normalisiert |
+| `OWNER_JIDS` | *(leer)* | Owner als vollständige JID (`4915112345678@s.whatsapp.net` oder `123456789@lid`) |
+| `OWNER_LIDS` | *(leer)* | Nur die LID des Owners (`123456789012345@lid`) |
+| `OWNER_AUTO_SELF` | `true` | Das eigene WhatsApp-Konto (die Bot-Nummer) gilt automatisch als Owner |
+| `DEFAULT_COUNTRY_CODE` | `49` | Ländervorwahl für nationale Schreibweise (`0163…`) |
+| `PROCESS_OWN_MESSAGES` | `true` | Eigene Nachrichten verarbeiten (nötig, um vom eigenen Handy zu steuern) |
+| `EMIT_OWN_EVENTS` | `true` | Baileys meldet auch Nachrichten anderer verknüpfter Geräte |
 
-> **Ohne `OWNER_NUMBERS` ist niemand Owner.** `!server`, `!reload` und alle
-> Owner-Aktionen sind dann gesperrt. Das ist Absicht, kein Fehler.
+### Owner-Erkennung (wichtig!)
+
+Der Bot läuft normalerweise **auf dem WhatsApp-Konto seines Besitzers**. Deshalb
+gilt das eigene Konto automatisch als Owner (`OWNER_AUTO_SELF=true`) – eine
+zusätzliche Konfiguration ist nicht nötig.
+
+Zusätzlich werden `OWNER_NUMBERS`, `OWNER_JIDS` und `OWNER_LIDS` geprüft.
+Telefonnummern werden dabei robust normalisiert:
+
+| Eingabe | wird zu |
+|---|---|
+| `+49 151 12345678` | `4915112345678` |
+| `0151 12345678` | `4915112345678` |
+| `0049 151 12345678` | `4915112345678` |
+| `+49 (0) 151 12345678` | `4915112345678` |
+| `4915112345678:12@s.whatsapp.net` | `4915112345678` |
+
+In Gruppen liefert WhatsApp oft nur eine **LID** statt der Telefonnummer. Der Bot
+ergänzt die fehlenden Kennungen automatisch aus den Gruppen-Metadaten
+(`participantAlt`, `phoneNumber`), sodass `OWNER_NUMBERS` auch dort greift.
+
+> **Ohne eigene Session und ohne `OWNER_NUMBERS`/`OWNER_JIDS`/`OWNER_LIDS` ist
+> niemand Owner.** `!server`, `!reload` und alle Owner-Aktionen sind dann gesperrt.
+
+Nummer sicher hinterlegen, ohne sie ins Repository zu schreiben:
+
+```bash
+npm run setup:owner -- +4915112345678
+```
+
+Das Skript schreibt `OWNER_NUMBERS` in die lokale `.env` (die in `.gitignore`
+steht) und setzt die Dateirechte auf `600`.
 
 ### Gruppen-Zugriff & Verhalten
 
@@ -371,14 +411,14 @@ muss Admin sein.
 | `!help` | `h`, `hilfe`, `commands` | alle | Ausführliche Hilfe, auch `!help <befehl>` |
 | `!about` | `über` | alle | Stellt den Bot kurz vor |
 | `!ping` | `p`, `speed` | alle | Antwortzeit des Bots |
-| `!support` | `kontakt`, `hilfe2` | alle | Support- und Kontaktmöglichkeiten |
+| `!support` | `kontakt`, `contact`, `kontakte`, `hilfe2` | alle | Support- und Kontaktmöglichkeiten |
 
 ### Info
 
 | Befehl | Aliase | Rechte | Beschreibung |
 |---|---|---|---|
 | `!info` | `botinfo`, `bot` | alle | Infos und Laufzeitdaten des Bots |
-| `!owner` | `creator`, `kontakt` | alle | Kontaktkarte des Owners |
+| `!owner` | `creator`, `besitzer`, `inhaber`, `ownerinfo` | alle | Kontaktkarte des Owners |
 | `!uptime` | `laufzeit` | alle | Wie lange der Bot bereits läuft |
 | `!status` | `zustand` | Admin | Technischer Zustand (Verbindung, Speicher, KI) |
 | `!server` | `system`, `sysinfo` | **Owner** | Systeminformationen des Servers |
@@ -620,20 +660,23 @@ Start abzubrechen.
 ## Tests
 
 ```bash
-npm test           # alle 171 Tests
-npm run check      # Syntaxprüfung aller 55 JS-Dateien
+npm test           # alle 200 Tests
+npm run check      # Syntaxprüfung aller 57 JS-Dateien
+npm run commands   # Befehlsregister ausgeben (32 Befehle)
 ```
 
 | Suite | Tests | Inhalt |
 |---|---|---|
 | `legacy-commands.test.js` | 22 | Alle 11 Befehle aus 2.0 – unverändertes Verhalten |
 | `new-commands.test.js` | 49 | Alle 21 neuen Befehle inkl. Aliase und Fehlerfälle |
-| `owner-detection.test.js` | 16 | Owner-Erkennung, LIDs, Gerätekennungen, `fromMe` |
+| `owner-detection.test.js` | 17 | Owner-Erkennung, LIDs, Gerätekennungen, `fromMe` |
+| `owner-config.test.js` | 16 | Telefonnummern-Normalisierung, `OWNER_JIDS`, `OWNER_AUTO_SELF`, LID↔Telefonnummer über Gruppen-Metadaten, `.env`-Persistenz, „keine hart codierte Nummer“ |
+| `commands-registry.test.js` | 8 | Alle 32 Befehle laden, Alias-Konflikte, Metadaten, Smoke-Test jedes Befehls |
 | `permissions.test.js` | 19 | Owner/Admin/Group/Bot-Admin-Prüfungen |
 | `chat-mode.test.js` | 22 | Trigger-Regeln, Cooldown, Verlauf, KI-Ausfälle |
 | `error-handling.test.js` | 14 | Fehler in Befehlen, Zeitlimits, kaputte Eingaben |
 | `reconnect.test.js` | 20 | Reconnect-Logik (**Simulationen**, siehe Hinweis unten) |
-| `own-messages.test.js` | 9 | Eigene Nachrichten werden korrekt behandelt |
+| `own-messages.test.js` | 13 | Eigene Nachrichten: Verarbeitung, Dedupe, Echo-Schutz, keine Selbst-Antwort-Schleife |
 
 > **Hinweis zur Aussagekraft:** Die Tests laufen gegen den echten Handler mit einem
 > Fake-Socket. Sie prüfen Logik, Rechte und Nachrichtenaufbau – **nicht** eine echte
