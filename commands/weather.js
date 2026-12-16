@@ -5,7 +5,7 @@
  * Datenquelle: Open-Meteo (kostenlos, kein API-Key nötig).
  */
 
-const axios = require('axios');
+const { fetchJson } = require('../lib/http');
 
 const HTTP_HEADERS = {
   'User-Agent': 'SyrakBot/2.0 (WhatsApp-Bot; +https://github.com/syrak7305-bit/syrak-bot)',
@@ -86,10 +86,10 @@ function weekday(isoDate, timeZone) {
  * @returns {Promise<object|null>}
  */
 async function geocode(query, lang) {
-  const { data } = await axios.get('https://geocoding-api.open-meteo.com/v1/search', {
+  const data = await fetchJson('https://geocoding-api.open-meteo.com/v1/search', {
     params: { name: query, count: 1, language: lang, format: 'json' },
     headers: HTTP_HEADERS,
-    timeout: 10_000,
+    timeoutMs: 10_000,
   });
   return data?.results?.[0] || null;
 }
@@ -101,7 +101,7 @@ async function geocode(query, lang) {
  * @returns {Promise<object>}
  */
 async function fetchWeather(latitude, longitude) {
-  const { data } = await axios.get('https://api.open-meteo.com/v1/forecast', {
+  const data = await fetchJson('https://api.open-meteo.com/v1/forecast', {
     params: {
       latitude,
       longitude,
@@ -128,7 +128,7 @@ async function fetchWeather(latitude, longitude) {
       wind_speed_unit: 'kmh',
     },
     headers: HTTP_HEADERS,
-    timeout: 10_000,
+    timeoutMs: 10_000,
   });
   return data;
 }

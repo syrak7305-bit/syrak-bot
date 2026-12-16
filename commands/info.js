@@ -9,7 +9,7 @@ const pkg = require('../package.json');
 
 module.exports = {
   name: 'info',
-  aliases: ['botinfo', 'status'],
+  aliases: ['botinfo', 'bot'],
   description: 'Zeigt Infos und Laufzeitdaten des Bots.',
   usage: '!info',
   category: 'Info',
