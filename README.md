@@ -1,50 +1,95 @@
-# SyrakBot 🤖
+# SyrakBot 3.0 🤖
 
 Ein modularer, stabiler WhatsApp-Gruppenbot auf Basis von
 [`@whiskeysockets/baileys`](https://github.com/WhiskeySockets/Baileys) – gebaut für den
-**Dauerbetrieb (24/7)** in Gruppen.
+**Dauerbetrieb (24/7)** in Gruppen und im Privatchat.
 
 SyrakBot verbindet sich als verknüpftes Gerät mit deinem WhatsApp-Account, lauscht auf
 Befehle mit Präfix (Standard: `!`) und führt sie über klar getrennte Command-Module aus.
 Die Verbindung wird bei Abbrüchen automatisch mit exponentiellem Backoff neu aufgebaut,
-Abstürze werden abgefangen und die Session bleibt über Neustarts hinweg erhalten.
+Abstürze werden abgefangen, die Session bleibt über Neustarts hinweg erhalten – und ein
+optionaler **KI-Chatmodus** erlaubt natürliche Gespräche, ohne dass der Bot ungefragt
+auf jede Nachricht antwortet.
+
+> **Neu in 3.0:** 32 Befehle statt 11, modulare `lib/`-Architektur, KI-Chatmodus,
+> Rechte-System pro Befehl, 171 automatisierte Tests, vollständige
+> Deployment-Dokumentation ([`DEPLOYMENT.md`](DEPLOYMENT.md)).
 
 ---
 
 ## Inhaltsverzeichnis
 
-1. [Features](#features)
-2. [Voraussetzungen](#voraussetzungen)
-3. [Projektstruktur](#projektstruktur)
-4. [Installation](#installation)
-5. [Konfiguration](#konfiguration)
-6. [Erster Start & QR-Login](#erster-start--qr-login)
-7. [24/7-Betrieb mit PM2](#247-betrieb-mit-pm2)
-8. [Befehle](#befehle)
-9. [Einen neuen Command erstellen](#einen-neuen-command-erstellen)
-10. [Stabilität & Reconnect-Logik](#stabilität--reconnect-logik)
-11. [Troubleshooting](#troubleshooting)
-12. [Sicherheit](#sicherheit)
-13. [Lizenz](#lizenz)
+1. [Was ist neu in 3.0](#was-ist-neu-in-30)
+2. [Features](#features)
+3. [Voraussetzungen](#voraussetzungen)
+4. [Projektstruktur](#projektstruktur)
+5. [Installation](#installation)
+6. [Konfiguration](#konfiguration)
+7. [Erster Start & QR-Login](#erster-start--qr-login)
+8. [24/7-Betrieb mit PM2](#247-betrieb-mit-pm2)
+9. [Befehle](#befehle)
+10. [Chat-Modus (KI)](#chat-modus-ki)
+11. [KI-Anbieter einrichten](#ki-anbieter-einrichten)
+12. [Einen neuen Command erstellen](#einen-neuen-command-erstellen)
+13. [Tests](#tests)
+14. [Stabilität & Reconnect-Logik](#stabilität--reconnect-logik)
+15. [Sicherheit](#sicherheit)
+16. [Troubleshooting](#troubleshooting)
+17. [Lizenz](#lizenz)
+
+---
+
+## Was ist neu in 3.0
+
+Die Version 2.0 war ein funktionierender Gruppenbot mit 11 Befehlen in einer einzigen
+`index.js`. 3.0 baut darauf auf, ohne etwas zu entfernen: **alle 11 Befehle existieren
+weiter und funktionieren unverändert**, wurden aber intern auf die neue Architektur
+umgestellt und um Fehlerbehandlung ergänzt.
+
+| Bereich | 2.0 | 3.0 |
+|---|---|---|
+| Befehle | 11 | **32** (11 alte + 21 neue) |
+| Struktur | eine große `index.js` | `index.js` + **19 Module** in `lib/` |
+| Rechte | global (Owner/Admin) | **pro Befehl** deklariert (`ownerOnly`, `adminOnly`, `groupOnly`, `botAdminOnly`) |
+| KI | – | **Chatmodus** + `!summarize`, `!write`, `!translate` |
+| Persistenz | keine | atomares JSON (`data/state.json`) für Regeln, Begrüßung, Erinnerungen |
+| Tests | keine | **171 automatisierte Tests** in 8 Suites |
+| Instanzschutz | – | **PID-Lock** verhindert Doppelstart |
+| Logging | `console.log` | **pino** mit Redaction sensibler Felder |
+| Doku | README | README + [`DEPLOYMENT.md`](DEPLOYMENT.md) + [`.env.example`](.env.example) |
 
 ---
 
 ## Features
 
-- **Modulare Commands** – jeder Befehl liegt in einer eigenen Datei unter `commands/`
-  und wird beim Start automatisch geladen und validiert.
-- **Automatischer Reconnect** – exponentielle Wartezeiten, Sonderbehandlung für
-  Logout (401), Session-Konflikt (440) und Server-Neustart (515).
-- **QR-Login im Terminal** – kein separates Pairing-Skript nötig.
-- **Gruppen-Whitelist / Blacklist** – der Bot arbeitet nur dort, wo er arbeiten soll.
-- **Rechte-System** – Owner, Gruppen-Admin, „Bot muss Admin sein“-Prüfungen.
-- **Cooldown pro Nutzer und Befehl** – verhindert Spam und API-Flooding.
-- **Robuste Nachrichtenverarbeitung** – entpackt View-Once-, Ephemeral- und
-  Caption-Nachrichten, erkennt Mentions, Zitate und LID-Absender.
-- **Crash-Schutz** – `uncaughtException` und `unhandledRejection` werden geloggt,
-  ohne den Prozess zu beenden.
-- **Sauberes Herunterfahren** – SIGINT/SIGTERM schließen den Socket ordentlich.
-- **PM2-ready** – `ecosystem.config.js` mit Memory-Limit, Backoff und Logs.
+- **Modulare Commands** – jeder Befehl liegt in einer eigenen Datei unter `commands/`,
+  wird beim Start automatisch geladen, validiert und bei Namenskonflikten abgelehnt.
+- **Rechte-System pro Befehl** – Owner, Gruppen-Admin, „Bot muss Admin sein“ und
+  „nur in Gruppen“ werden deklarativ im Command-Modul angegeben und zentral geprüft.
+  Die Prüfung erfolgt **immer serverseitig**, nie auf Basis von Nutzereingaben.
+- **KI-Chatmodus** – optional, deutsch, kurze Antworten, **reagiert nur bei Ansprache**
+  (Direktnachricht, Erwähnung, Antwort auf den Bot oder Nennung des Bot-Namens).
+  Pro Chat ein- und ausschaltbar, mit Cooldown und Stundenlimit.
+- **Austauschbarer KI-Anbieter** – OpenAI, lokales Ollama oder jede OpenAI-kompatible
+  API. Schlüssel ausschließlich über Umgebungsvariablen, niemals im Code.
+- **Automatischer Reconnect** – exponentielle Wartezeiten mit Jitter,
+  Sonderbehandlung für Logout (401), Session-Konflikt (440) und Server-Neustart (515).
+- **Instanzschutz** – ein PID-Lock verhindert, dass zwei Prozesse dieselbe Session
+  gleichzeitig nutzen (häufigste Ursache für `440 connectionReplaced`).
+- **Atomare Persistenz** – Zustand wird über temporäre Datei + `rename` geschrieben,
+  damit ein Absturz mitten im Schreiben keine kaputte JSON-Datei hinterlässt.
+- **Robuste Nachrichtenverarbeitung** – entpackt View-Once-, Ephemeral-, Caption- und
+  Edit-Nachrichten, erkennt Mentions, Zitate und LID-Absender.
+- **Eigene Nachrichten bewusst behandelt** – standardmäßig ignoriert, um Endlosschleifen
+  zu verhindern; das Verhalten ist über `PROCESS_OWN_MESSAGES` steuerbar.
+- **Fehlertoleranz** – ein fehlerhafter Befehl bricht nie den Bot ab; jeder Befehl läuft
+  mit Zeitlimit, Fehler werden geloggt und dem Nutzer verständlich gemeldet.
+- **Crash-Schutz** – `uncaughtException` und `unhandledRejection` werden geloggt, ohne
+  den Prozess zu beenden.
+- **Sauberes Herunterfahren** – SIGINT/SIGTERM schließen den Socket ordentlich und
+  geben den Lock frei.
+- **PM2-ready** – `ecosystem.config.js` mit Memory-Limit, Backoff, Logs und
+  `instances: 1` (bewusst, siehe [`DEPLOYMENT.md`](DEPLOYMENT.md)).
 
 ---
 
@@ -52,15 +97,14 @@ Abstürze werden abgefangen und die Session bleibt über Neustarts hinweg erhalt
 
 | Anforderung | Version / Hinweis |
 |---|---|
-| Node.js | **≥ 20** (empfohlen: 20 LTS oder 22 LTS) |
+| Node.js | **≥ 20** (empfohlen: 22 LTS) |
 | npm | ≥ 10 |
 | PM2 | `npm install -g pm2` (für 24/7) |
-| ffmpeg | optional – nur für animierte Sticker aus Videos/GIFs (`sudo apt install ffmpeg`) |
+| ffmpeg | optional – nur für animierte Sticker aus Videos (`sudo apt install ffmpeg`) |
 | WhatsApp | ein Account, der als „verknüpftes Gerät“ genutzt werden darf |
 
-> **Hinweis:** Der Bot benötigt eine eigene Telefonnummer bzw. ein eigenes
-> WhatsApp-Konto. Die Nummer, mit der du den QR-Code scannst, ist danach das
-> „Gerät“, auf dem der Bot läuft.
+Der Bot benötigt **keinen eingehenden Port** und **keine Datenbank**. Er verbindet sich
+ausgehend zu den WhatsApp-Servern.
 
 ---
 
@@ -68,24 +112,54 @@ Abstürze werden abgefangen und die Session bleibt über Neustarts hinweg erhalt
 
 ```text
 syrak-bot/
-├── index.js               # Einstiegspunkt: Socket, Reconnect, Message-Handling, Command-Loader
-├── config.js              # Präfix, Bot-Name, Owner, erlaubte Gruppen, Cooldown
+├── index.js                 # Einstiegspunkt: Socket, Reconnect, Message-Handling
+├── config.js                # zentrale Konfiguration (liest .env, validiert Werte)
+├── ecosystem.config.js      # PM2-Konfiguration für 24/7-Betrieb
 ├── package.json
-├── .gitignore
-├── ecosystem.config.js    # PM2-Konfiguration für 24/7-Betrieb
-├── README.md              # Diese Datei
-└── commands/
-    ├── ping.js            # Latenz & Uptime
-    ├── help.js            # Befehlsübersicht / Details
-    ├── info.js            # System- und Bot-Infos
-    ├── owner.js           # Kontaktkarte des Owners
-    ├── sticker.js         # Bild/GIF → Sticker
-    ├── tagall.js          # Alle Mitglieder erwähnen
-    ├── kick.js            # Mitglied entfernen
-    ├── promote.js         # Zum Admin machen
-    ├── demote.js          # Admin-Rechte entziehen
-    ├── weather.js         # Wetter via Open-Meteo
-    └── wiki.js            # Wikipedia-Zusammenfassung
+├── .env.example             # Vorlage für alle 54 Umgebungsvariablen
+├── DEPLOYMENT.md            # Schritt-für-Schritt-Anleitung für Ubuntu + PM2
+├── README.md                # Diese Datei
+│
+├── lib/                     # 19 Module – die eigentliche Logik
+│   ├── env.js               # .env-Lader (ohne dotenv-Abhängigkeit)
+│   ├── logger.js            # pino-Logger mit Redaction
+│   ├── http.js              # fetch-Wrapper mit Timeout/Fehlerbehandlung
+│   ├── message.js           # Nachrichten entpacken, Absender/JID ermitteln
+│   ├── helpers.js           # Argument-Parsing, Textwerkzeuge
+│   ├── format.js            # Bytes, Dauer, Datum, Load, Speicher
+│   ├── math.js              # Rechenparser (ohne eval)
+│   ├── wikipedia.js         # Wikipedia-REST/Action-API
+│   ├── permissions.js       # Rechteprüfung (Owner/Admin/Group/BotAdmin)
+│   ├── rate-limit.js        # Cooldown + Sliding-Window-Limiter
+│   ├── store.js             # atomare JSON-Persistenz
+│   ├── ai.js                # KI-Schnittstelle (OpenAI-kompatibel)
+│   ├── chat-mode.js         # Trigger-Erkennung + Gesprächsverlauf
+│   ├── reminders.js         # Erinnerungsdienst
+│   ├── instance-lock.js     # PID-Lock gegen Doppelstart
+│   ├── command-loader.js    # Commands laden und validieren
+│   ├── connection-manager.js# Reconnect-Logik mit Backoff
+│   ├── greetings.js         # Begrüßung/Abschied bei Gruppenereignissen
+│   └── handler.js           # zentrale Nachrichtenverarbeitung
+│
+├── commands/                # 32 Befehle, je eine Datei
+├── scripts/
+│   ├── check.js             # Syntaxprüfung aller JS-Dateien
+│   └── dump-commands.js     # Entwicklerhilfe: Befehlsliste ausgeben
+│
+├── test/                    # 8 Test-Suites, 171 Tests
+│   ├── helpers/harness.js   # Testumgebung mit Fake-Socket
+│   ├── legacy-commands.test.js
+│   ├── new-commands.test.js
+│   ├── owner-detection.test.js
+│   ├── permissions.test.js
+│   ├── chat-mode.test.js
+│   ├── error-handling.test.js
+│   ├── reconnect.test.js
+│   └── own-messages.test.js
+│
+├── auth_info/               # WhatsApp-Session (NIE committen – in .gitignore)
+├── data/                    # Laufzeitdaten: state.json, bot.lock (in .gitignore)
+└── logs/                    # PM2-Logs (in .gitignore)
 ```
 
 ---
@@ -98,12 +172,15 @@ git clone https://github.com/syrak7305-bit/syrak-bot.git
 cd syrak-bot
 
 # 2. Abhängigkeiten installieren
-npm install
+npm install --omit=dev
 
-# 3. Konfiguration anpassen (siehe unten)
-#    Entweder config.js direkt bearbeiten oder Umgebungsvariablen setzen.
+# 3. Konfiguration anlegen
+cp .env.example .env
+chmod 600 .env
+nano .env          # mindestens OWNER_NUMBERS setzen
 
-# 4. Bot starten
+# 4. Prüfen und starten
+npm run check      # Syntaxprüfung
 npm start
 ```
 
@@ -111,59 +188,106 @@ Beim ersten Start erscheint ein **QR-Code im Terminal**. Scanne ihn mit
 WhatsApp → *Einstellungen* → *Verknüpfte Geräte* → *Gerät verknüpfen*.
 
 Nach erfolgreichem Login wird die Session in `auth_info/` gespeichert. Diese Datei
-enthält deine Login-Daten und darf **niemals** ins Repository gelangen
-(steht bereits in `.gitignore`).
+enthält deine Login-Daten und darf **niemals** ins Repository gelangen (steht bereits
+in `.gitignore`).
+
+> Eine vollständige Anleitung für einen frischen Ubuntu-Server (inkl. Node-Installation,
+> PM2-Autostart, Logrotation, Firewall und Kostenübersicht) steht in
+> **[`DEPLOYMENT.md`](DEPLOYMENT.md)**.
 
 ---
 
 ## Konfiguration
 
-Alle Werte lassen sich in `config.js` setzen **oder** über Umgebungsvariablen
-überschreiben (empfohlen für Secrets). Umgebungsvariablen haben Vorrang.
+Alle Werte lassen sich über Umgebungsvariablen setzen. Die Datei `.env` im
+Projektverzeichnis wird beim Start **automatisch geladen** (`lib/env.js`, ohne
+zusätzliche Abhängigkeit). Bereits gesetzte echte Umgebungsvariablen (PM2, systemd,
+Docker) haben **Vorrang** vor der `.env`-Datei.
+
+Eine vollständige, kommentierte Vorlage mit allen 54 Variablen liegt in
+[`.env.example`](.env.example).
+
+### Identität & Owner
 
 | Variable | Standard | Beschreibung |
 |---|---|---|
-| `BOT_NAME` | `SyrakBot` | Anzeigename des Bots |
+| `BOT_NAME` | `SyrakBot` | Anzeigename; wird im Chatmodus als Ansprache erkannt |
 | `BOT_PREFIX` | `!` | Befehlspräfix |
-| `OWNER_NUMBERS` | *(leer)* | Kommagetrennte Nummern, z. B. `4915112345678,4917098765432` |
 | `OWNER_NAME` | `SyrakBot Owner` | Name in der Kontaktkarte von `!owner` |
-| `ALLOWED_GROUPS` | *(leer)* | Whitelist; leer = alle Gruppen. JID oder nur Nummer |
-| `BLOCKED_GROUPS` | *(leer)* | Blacklist für Gruppen |
-| `COMMAND_COOLDOWN_MS` | `3000` | Cooldown pro Nutzer/Befehl in ms |
+| `OWNER_NUMBERS` | *(leer)* | **Pflicht für Owner-Befehle.** Kommagetrennte Nummern ohne `+`, z. B. `4915112345678` |
+| `OWNER_LIDS` | *(leer)* | Alternative LIDs des Owners (`123456789012345@lid`) |
+
+> **Ohne `OWNER_NUMBERS` ist niemand Owner.** `!server`, `!reload` und alle
+> Owner-Aktionen sind dann gesperrt. Das ist Absicht, kein Fehler.
+
+### Gruppen-Zugriff & Verhalten
+
+| Variable | Standard | Beschreibung |
+|---|---|---|
+| `ALLOWED_GROUPS` | *(leer)* | Whitelist; leer = alle Gruppen erlaubt |
+| `BLOCKED_GROUPS` | *(leer)* | Blacklist, hat Vorrang vor der Whitelist |
+| `PREFIX_REQUIRED` | `true` | Müssen Befehle mit Präfix beginnen? |
+| `REPLY_TO_UNKNOWN_COMMANDS` | `true` | Hinweis bei unbekanntem Befehl senden |
+| `COMMAND_COOLDOWN_MS` | `3000` | Cooldown pro Nutzer und Befehl |
 | `OWNER_BYPASS_COOLDOWN` | `true` | Owner ignoriert Cooldowns |
-| `MAX_TAG_COUNT` | `100` | Max. Mentions in `!tagall` |
-| `SESSION_DIR` | `./auth_info` | Ordner für die WhatsApp-Session |
-| `LOG_LEVEL` | `info` | `trace`/`debug`/`info`/`warn`/`error`/`silent` |
-| `MARK_ONLINE` | `true` | Bot immer als „online“ anzeigen |
-| `SYNC_FULL_HISTORY` | `false` | Vollen Chatverlauf laden (mehr RAM) |
-| `RECONNECT_BASE_DELAY_MS` | `2000` | Basis-Wartezeit für Reconnects |
-| `RECONNECT_MAX_DELAY_MS` | `60000` | Max. Wartezeit für Reconnects |
-| `QUERY_TIMEOUT_MS` | `60000` | Timeout für WhatsApp-Queries |
-| `GROUP_CACHE_MS` | `60000` | Cache-Dauer für Gruppen-Metadaten |
-| `WIKI_LANG` | `de` | Standardsprache für `!wiki` |
-| `WEATHER_LANG` | `de` | Sprache für die Ortssuche bei `!weather` |
+| `MAX_TAG_COUNT` | `100` | Max. Erwähnungen bei `!tagall` |
+| `COMMAND_TIMEOUT_MS` | `30000` | Zeitlimit pro Befehl |
 | `TIME_ZONE` | `Europe/Berlin` | Zeitzone für Zeitangaben |
+
+### Chatmodus & KI
+
+| Variable | Standard | Beschreibung |
+|---|---|---|
+| `CHAT_MODE_DEFAULT` | `dm` | `dm` (nur Privatchat), `all` (auch Gruppen) oder `off` |
+| `CHAT_COOLDOWN_MS` | `8000` | Pause zwischen zwei KI-Antworten im selben Chat |
+| `CHAT_MAX_PER_HOUR` | `30` | Maximale KI-Antworten pro Chat und Stunde |
+| `CHAT_ALIASES` | *(leer)* | Zusätzliche Namen, auf die der Bot in Gruppen hört |
+| `AI_SYSTEM_PROMPT` | *(leer)* | Eigene Systemanweisung (leer = Standard aus `config.js`) |
+| `AI_PROVIDER` | `none` | `none`, `openai`, `ollama` oder `custom` |
+| `AI_API_KEY` | *(leer)* | API-Schlüssel – **nur hier**, nie im Code |
+| `AI_BASE_URL` | *(leer)* | Basis-URL (leer = Anbieter-Standard) |
+| `AI_MODEL` | *(leer)* | Modellname, z. B. `gpt-4o-mini` oder `llama3.1` |
+| `AI_MAX_TOKENS` | `400` | Maximale Antwortlänge |
+| `AI_TEMPERATURE` | `0.7` | Kreativität (0.0–2.0) |
+| `AI_TIMEOUT_MS` | `30000` | Zeitlimit pro KI-Anfrage |
+
+### Begrüßung, Sticker, externe Dienste
+
+| Variable | Standard | Beschreibung |
+|---|---|---|
+| `WELCOME_TEXT` | `Willkommen {user} in *{group}*!` | Platzhalter: `{user}` `{name}` `{group}` `{count}` |
+| `GOODBYE_TEXT` | `{name} hat *{group}* verlassen.` | Abschiedstext |
+| `WELCOME_DELAY_MS` | `2000` | Verzögerung vor der Begrüßung |
 | `STICKER_PACK` | `SyrakBot` | Sticker-Packname |
 | `STICKER_AUTHOR` | `Syrak` | Sticker-Autor |
-| `STICKER_SIZE` | `512` | Maximale Sticker-Kante in px |
-| `STICKER_QUALITY` | `80` | WebP-Qualität (10–100) |
-| `REPLY_TO_UNKNOWN_COMMANDS` | `false` | Auf unbekannte Befehle antworten |
+| `STICKER_SIZE` | `512` | Maximale Kantenlänge in px |
+| `STICKER_QUALITY` | `80` | WebP-Qualität (1–100) |
+| `WEATHER_LANG` | `de` | Sprache der Wetterbeschreibung |
+| `WIKI_LANG` | `de` | Sprache für Wikipedia |
+| `SUPPORT_CONTACT` | *(leer)* | Kontakt für `!support` |
+| `REPO_URL` | Repo-Link | Link für `!about` / `!info` |
 
-### Beispiel: `.env`
+### Technik & Server
 
-```env
-BOT_NAME=SyrakBot
-BOT_PREFIX=!
-OWNER_NUMBERS=4915112345678
-ALLOWED_GROUPS=120363012345678901@g.us
-COMMAND_COOLDOWN_MS=3000
-TIME_ZONE=Europe/Berlin
-LOG_LEVEL=info
-```
-
-> Die Datei `.env` wird **nicht** automatisch geladen (keine zusätzliche
-> Abhängigkeit). Nutze sie über PM2 (`env_file`) oder exportiere die Variablen
-> in deiner Shell bzw. im Systemd-/Docker-Setup.
+| Variable | Standard | Beschreibung |
+|---|---|---|
+| `LOG_LEVEL` | `info` | `trace`/`debug`/`info`/`warn`/`error`/`silent` |
+| `SESSION_DIR` | `./auth_info` | Ordner für die WhatsApp-Session |
+| `DATA_DIR` | `./data` | Laufzeitdaten (Zustand, Erinnerungen, Lock) |
+| `STATE_FILE` | `data/state.json` | Alternativer Pfad für den Zustand |
+| `LOCK_FILE` | `data/bot.lock` | Alternativer Pfad für den Instanz-Lock |
+| `MARK_ONLINE` | `true` | Bot als „online“ anzeigen |
+| `SYNC_FULL_HISTORY` | `false` | Vollen Chatverlauf laden (mehr RAM) |
+| `RECONNECT_BASE_DELAY_MS` | `2000` | Basis-Wartezeit für Reconnects |
+| `RECONNECT_MAX_DELAY_MS` | `60000` | Maximale Wartezeit für Reconnects |
+| `QUERY_TIMEOUT_MS` | `60000` | Timeout für WhatsApp-Abfragen |
+| `GROUP_CACHE_MS` | `60000` | Cache-Dauer für Gruppenmetadaten |
+| `PROCESS_OWN_MESSAGES` | `false` | Eigene Nachrichten verarbeiten (Schleifengefahr) |
+| `PROCESS_APPEND` | `false` | Angehängte Nachrichten verarbeiten |
+| `EMIT_OWN_EVENTS` | `false` | Eigene Ereignisse über den Socket senden |
+| `MEMORY_CHECK_INTERVAL_MS` | `300000` | Intervall der Speicherprüfung |
+| `MEMORY_WARN_MB` | `512` | Warnschwelle für den Speicherverbrauch |
+| `REMINDERS_MAX_PER_CHAT` | `20` | Maximale Erinnerungen pro Chat |
 
 ---
 
@@ -175,24 +299,13 @@ LOG_LEVEL=info
 npm start
 ```
 
-Du siehst:
+Im Terminal erscheint ein QR-Code. Scanne ihn mit WhatsApp →
+*Einstellungen* → *Verknüpfte Geräte* → *Gerät verknüpfen* → *QR-Code scannen*.
+
+Nach dem Login steht im Log:
 
 ```text
-══════════════════════════════════════════════════════
-  SyrakBot – QR-Code zum Anmelden
-  WhatsApp → Einstellungen → Verknüpfte Geräte →
-  Gerät verknüpfen → QR-Code scannen
-══════════════════════════════════════════════════════
-
-█▀▀▀▀▀█ ▄▀▄ █▀▀▀▀▀█
-...
-```
-
-Nach dem Scannen:
-
-```text
-✅ Verbunden als SyrakBot (4915112345678@s.whatsapp.net)
-Präfix: "!" · Commands: 11
+✅ Verbunden mit WhatsApp
 ```
 
 ### Über PM2 (headless Server)
@@ -202,198 +315,368 @@ pm2 start ecosystem.config.js
 pm2 logs syrak-bot
 ```
 
-Der QR-Code erscheint in den PM2-Logs. Sobald du eingeloggt bist, kannst du
-die Logs mit `Ctrl+C` verlassen – der Bot läuft weiter.
+Der QR-Code erscheint in den Logs. Nach dem Scannen:
 
-> **QR abgelaufen?** WhatsApp-QRs sind nur wenige Sekunden gültig. Baileys
-> erzeugt automatisch einen neuen QR, solange kein Login erfolgt ist. Einfach
-> im Log bleiben und den aktuellsten Code scannen.
+```bash
+pm2 save
+pm2 startup
+```
 
 ---
 
 ## 24/7-Betrieb mit PM2
 
 ```bash
-# PM2 global installieren (einmalig)
 npm install -g pm2
-
-# Log-Verzeichnis anlegen
 mkdir -p logs
-
-# Bot starten
 pm2 start ecosystem.config.js
-
-# Status prüfen
 pm2 status
-
-# Logs ansehen (live)
-pm2 logs syrak-bot
-
-# Neustart / Stopp
+pm2 logs syrak-bot --lines 100
 pm2 restart syrak-bot
 pm2 stop syrak-bot
-
-# Autostart nach Server-Reboot aktivieren
-pm2 startup
-pm2 save
+pm2 save && pm2 startup
 ```
 
-### Wichtige PM2-Einstellungen in `ecosystem.config.js`
+### Wichtige Einstellungen in `ecosystem.config.js`
 
-| Option | Wert | Zweck |
+| Einstellung | Wert | Grund |
 |---|---|---|
-| `instances` | `1` | **Zwingend 1** – eine WhatsApp-Session darf nur ein Prozess nutzen |
-| `exec_mode` | `fork` | Kein Cluster-Modus (Baileys ist nicht cluster-fähig) |
-| `autorestart` | `true` | Prozess nach Absturz neu starten |
-| `max_memory_restart` | `600M` | Neustart bei Speicherleck |
-| `restart_delay` | `5000` | 5 s Pause zwischen Neustarts |
-| `exp_backoff_restart_delay` | `2000` | Exponentielles Backoff bei Crash-Loops |
-| `max_restarts` | `100` | Schutz vor Endlos-Neustarts |
-| `kill_timeout` | `8000` | Zeit für sauberes Herunterfahren (SIGTERM) |
+| `instances` | `1` | **Muss 1 bleiben.** Zwei Instanzen auf derselben Session lösen `440 connectionReplaced` aus. |
+| `exec_mode` | `fork` | Cluster-Modus ist für diesen Bot nicht geeignet |
+| `autorestart` | `true` | Neustart nach Absturz |
+| `max_memory_restart` | `600M` | Schutz vor Speicherlecks |
+| `exp_backoff_restart_delay` | `2000` | Wartezeit wächst bei wiederholten Abstürzen |
+| `kill_timeout` | `8000` | Zeit für sauberes Herunterfahren (Lock freigeben) |
 
-> **Achtung:** Starte den Bot niemals zweimal gleichzeitig (z. B. `npm start`
-> und parallel PM2). WhatsApp beendet dann eine der Verbindungen mit Code
-> `440 connectionReplaced`, und der Bot beendet sich absichtlich.
+Die vollständige Anleitung inklusive Logrotation, Firewall und Fehlerbehebung steht in
+**[`DEPLOYMENT.md`](DEPLOYMENT.md)**.
 
 ---
 
 ## Befehle
 
-Standardpräfix: `!`
+Alle Befehle sind modular in `commands/` abgelegt. `!help` und `!menu` erzeugen die
+Liste automatisch aus den geladenen Modulen – neue Befehle erscheinen dort ohne
+manuelle Pflege.
 
-| Befehl | Aliase | Beschreibung | Rechte |
+**Legende der Rechte:** `alle` = jeder · `Owner` = nur `OWNER_NUMBERS` ·
+`Admin` = Gruppen-Admin oder Owner · `Gruppe` = nur in Gruppen · `Bot-Admin` = der Bot
+muss Admin sein.
+
+### Allgemein
+
+| Befehl | Aliase | Rechte | Beschreibung |
 |---|---|---|---|
-| `!ping` | `!p`, `!speed` | Antwortzeit, Laufzeit, Serverzeit | – |
-| `!help` | `!h`, `!menu` | Befehlsübersicht; `!help <befehl>` für Details | – |
-| `!info` | `!botinfo`, `!status` | System-, Bot- und Gruppeninfos | – |
-| `!owner` | `!creator`, `!kontakt` | Kontaktkarte des Owners | – |
-| `!sticker` | `!s` | Bild/GIF → Sticker (Bild senden oder darauf antworten) | – |
-| `!tagall` | `!everyone`, `!all` | Erwähnt alle Mitglieder | Gruppen-Admin |
-| `!kick` | `!remove` | Entfernt Mitglied(er) | Admin + Bot-Admin |
-| `!promote` | `!admin` | Macht Mitglied zum Admin | Admin + Bot-Admin |
-| `!demote` | `!unadmin` | Entzieht Admin-Rechte | Admin + Bot-Admin |
-| `!weather` | `!wetter`, `!w` | Wetter + 4-Tage-Vorhersage | – |
-| `!wiki` | `!wikipedia` | Wikipedia-Zusammenfassung (`!wiki -en Berlin`) | – |
+| `!menu` | `übersicht` | alle | Kompakte Befehlsübersicht nach Kategorien |
+| `!help` | `h`, `hilfe`, `commands` | alle | Ausführliche Hilfe, auch `!help <befehl>` |
+| `!about` | `über` | alle | Stellt den Bot kurz vor |
+| `!ping` | `p`, `speed` | alle | Antwortzeit des Bots |
+| `!support` | `kontakt`, `hilfe2` | alle | Support- und Kontaktmöglichkeiten |
+
+### Info
+
+| Befehl | Aliase | Rechte | Beschreibung |
+|---|---|---|---|
+| `!info` | `botinfo`, `bot` | alle | Infos und Laufzeitdaten des Bots |
+| `!owner` | `creator`, `kontakt` | alle | Kontaktkarte des Owners |
+| `!uptime` | `laufzeit` | alle | Wie lange der Bot bereits läuft |
+| `!status` | `zustand` | Admin | Technischer Zustand (Verbindung, Speicher, KI) |
+| `!server` | `system`, `sysinfo` | **Owner** | Systeminformationen des Servers |
+
+### Chat & Text (KI)
+
+| Befehl | Aliase | Rechte | Beschreibung |
+|---|---|---|---|
+| `!chat on/off` | `chatmode`, `ki` | alle¹ | Chatmodus für diesen Chat umschalten |
+| `!translate` | `übersetzen`, `tr` | alle | Text in eine andere Sprache übersetzen |
+| `!summarize` | `zusammenfassen`, `summary` | alle | Text in wenigen Sätzen zusammenfassen |
+| `!write` | `schreiben`, `formuliere` | alle | Text nach einer Vorgabe formulieren |
+
+¹ In Gruppen nur Gruppen-Admins oder der Owner.
+
+### Gruppe
+
+| Befehl | Aliase | Rechte | Beschreibung |
+|---|---|---|---|
+| `!groupinfo` | `gruppeninfo`, `ginfo` | Gruppe | Informationen über die aktuelle Gruppe |
+| `!admins` | `adminlist`, `adminsliste` | Gruppe | Alle Admins der Gruppe auflisten |
+| `!rules` | `regeln`, `regel` | Gruppe² | Gruppenregeln anzeigen oder festlegen |
+| `!welcome` | `begrüßung`, `willkommen` | Admin + Gruppe | Begrüßungstext verwalten |
+| `!goodbye` | `abschied`, `tschüss` | Admin + Gruppe | Abschiedstext verwalten |
+| `!poll` | `umfrage`, `abstimmung` | Admin + Gruppe | Umfrage mit mehreren Optionen erstellen |
+
+² Anzeigen darf jeder, Ändern nur Admins/Owner.
+
+### Moderation
+
+| Befehl | Aliase | Rechte | Beschreibung |
+|---|---|---|---|
+| `!kick` | `remove`, `entfernen` | Admin + Gruppe + Bot-Admin | Mitglied entfernen |
+| `!promote` | `admin`, `befördern` | Admin + Gruppe + Bot-Admin | Mitglied zum Admin machen |
+| `!demote` | `unadmin`, `degradieren` | Admin + Gruppe + Bot-Admin | Admin-Rechte entziehen |
+| `!tagall` | `everyone`, `all` | Admin + Gruppe | Alle Mitglieder erwähnen |
+
+### Tools
+
+| Befehl | Aliase | Rechte | Beschreibung |
+|---|---|---|---|
+| `!sticker` | `s`, `stiker` | alle | Bild/GIF → Sticker (Antwort auf ein Medium) |
+| `!weather` | `wetter`, `w` | alle | Wetter und Vorhersage (Open-Meteo) |
+| `!wiki` | `wikipedia`, `pedia` | alle | Wikipedia-Zusammenfassung |
+| `!define` | `definiere`, `bedeutung` | alle | Begriff über Wikipedia erklären |
+| `!calculate` | `calc`, `rechne` | alle | Mathematischer Ausdruck (ohne `eval`) |
+| `!choose` | `wähle`, `entscheide` | alle | Zufällig aus mehreren Optionen wählen |
+| `!remind` | `erinnere`, `erinnerung` | alle | Erinnerung anlegen |
+
+### Intern
+
+| Befehl | Aliase | Rechte | Beschreibung |
+|---|---|---|---|
+| `!reload` | `neuladen` | **Owner**, versteckt | Alle Befehle neu laden |
 
 ### Beispiele
 
 ```text
 !ping
-!help sticker
-!sticker            (auf ein Bild antworten)
-!tagall Team-Meeting um 18 Uhr
-!kick @Max
-!promote @Erika
-!weather München
-!wiki -en Albert Einstein
+!wiki Quantencomputer
+!weather Berlin
+!calculate (3+4)*2^3
+!choose Pizza | Sushi | Burger
+!remind 30m Tee aufsetzen
+!translate en Guten Morgen
+!summarize <Text>
+!write Eine kurze Entschuldigung an meinen Nachbarn wegen der Musik gestern
+!poll Wann treffen wir uns? | Montag | Mittwoch | Freitag
+!rules add Sei freundlich
 ```
+
+---
+
+## Chat-Modus (KI)
+
+Der Chatmodus ist die einzige Funktion, bei der der Bot **ohne Befehl** antwortet.
+Er ist bewusst zurückhaltend: Der Bot antwortet **nicht** auf jede Nachricht, sondern
+nur, wenn er tatsächlich angesprochen wird.
+
+### Wann antwortet der Bot?
+
+Eine Antwort wird nur ausgelöst, wenn **mindestens eine** dieser Bedingungen zutrifft:
+
+1. **Direktnachricht** – im Privatchat (Standardverhalten, `CHAT_MODE_DEFAULT=dm`).
+2. **Erwähnung** – die Nachricht enthält `@<Bot-Nummer>`.
+3. **Antwort** – die Nachricht ist eine Antwort auf eine Bot-Nachricht.
+4. **Namensnennung** – der `BOT_NAME` (oder ein Wert aus `CHAT_ALIASES`) kommt im Text
+   vor.
+
+In Gruppen ist der Chatmodus **standardmäßig aus**. Er muss dort erst mit
+`!chat on` aktiviert werden (nur Admins/Owner).
+
+### Ein- und Ausschalten
+
+```text
+!chat on      → Chatmodus für diesen Chat aktivieren
+!chat off     → Chatmodus für diesen Chat deaktivieren
+!chat         → aktuellen Status anzeigen
+```
+
+Die Einstellung gilt **pro Chat** und wird in `data/state.json` gespeichert, überlebt
+also Neustarts.
+
+### Schutzmechanismen
+
+| Mechanismus | Standard | Zweck |
+|---|---|---|
+| Cooldown | 8 s (`CHAT_COOLDOWN_MS`) | Verhindert, dass der Bot mehrere Nachrichten hintereinander beantwortet |
+| Stundenlimit | 30 pro Chat (`CHAT_MAX_PER_HOUR`) | Kostenkontrolle bei bezahlten APIs |
+| Gesprächsverlauf | letzte N Runden | Kontext für sinnvolle Antworten |
+| Zeitlimit | 30 s (`AI_TIMEOUT_MS`) | Hängende API-Anfragen blockieren den Bot nicht |
+
+### Verhalten ohne KI-Schlüssel
+
+Ist kein KI-Anbieter konfiguriert (`AI_PROVIDER=none` oder kein Schlüssel), bleibt der
+Chatmodus deaktiviert und `!chat on` antwortet mit einem Hinweis. **Der Bot läuft
+ansonsten normal weiter** – alle nicht-KI-Befehle funktionieren uneingeschränkt.
+
+---
+
+## KI-Anbieter einrichten
+
+Die KI-Funktionen (`!chat`, `!summarize`, `!write`, `!translate`) nutzen eine
+OpenAI-kompatible `/chat/completions`-Schnittstelle. Der Anbieter ist austauschbar.
+
+### Variante A: OpenAI
+
+```env
+AI_PROVIDER=openai
+AI_API_KEY=sk-...
+AI_MODEL=gpt-4o-mini
+AI_MAX_TOKENS=400
+AI_TEMPERATURE=0.7
+```
+
+### Variante B: Lokales Ollama (kostenlos, kein Schlüssel)
+
+```bash
+# Ollama installieren und Modell laden
+curl -fsSL https://ollama.com/install.sh | sh
+ollama pull llama3.1
+```
+
+```env
+AI_PROVIDER=ollama
+AI_BASE_URL=http://127.0.0.1:11434/v1
+AI_MODEL=llama3.1
+```
+
+> Ollama benötigt deutlich mehr RAM (8 GB+) als ein reiner Bot-Server. Für einen
+> 2-GB-VPS ist ein gehosteter Anbieter die günstigere Wahl.
+
+### Variante C: Beliebige OpenAI-kompatible API
+
+```env
+AI_PROVIDER=custom
+AI_BASE_URL=https://dein-anbieter.example/v1
+AI_API_KEY=...
+AI_MODEL=dein-modell
+```
+
+### Kosten
+
+Bei `gpt-4o-mini` kostet eine typische kurze Antwort (~500 Input-, ~150 Output-Token)
+rund **0,00014 USD**. Bei realistischer Nutzung (100–600 Antworten pro Monat) sind das
+**1–3 USD pro Monat**. Details und Rechenweg stehen in [`DEPLOYMENT.md`](DEPLOYMENT.md).
+
+> **Sicherheit:** API-Schlüssel gehören ausschließlich in `.env` (die in `.gitignore`
+> steht). Der Schlüssel wird nie geloggt – `lib/logger.js` redigiert entsprechende
+> Felder.
 
 ---
 
 ## Einen neuen Command erstellen
 
-1. Neue Datei unter `commands/` anlegen, z. B. `commands/coinflip.js`.
-2. Modul nach folgendem Schema exportieren:
+1. Neue Datei in `commands/` anlegen, z. B. `commands/beispiel.js`:
 
 ```js
 'use strict';
 
 module.exports = {
-  // Pflichtfelder
-  name: 'coinflip',              // Befehlsname (ohne Präfix, klein)
-  execute: async (ctx) => {
-    const { reply } = ctx;
-    const result = Math.random() < 0.5 ? 'Kopf' : 'Zahl';
-    await reply(`🪙 *${result}!*`);
+  name: 'beispiel',
+  aliases: ['bsp'],
+  category: 'Tools',
+  description: 'Macht etwas Nützliches.',
+  usage: '!beispiel <text>',
+  // Optional: ownerOnly, adminOnly, groupOnly, botAdminOnly, needsMetadata, hidden
+  async execute(ctx) {
+    const { args, reply } = ctx;
+    if (args.length === 0) {
+      await reply('Bitte gib einen Text an: !beispiel <text>');
+      return;
+    }
+    await reply(`Du hast geschrieben: ${args.join(' ')}`);
   },
-
-  // Optionale Felder
-  aliases: ['flip', 'münze'],    // alternative Namen
-  description: 'Wirft eine Münze.',
-  usage: '!coinflip',
-  category: 'Tools',             // Allgemein | Info | Moderation | Tools | Sonstiges
-  groupOnly: false,              // nur in Gruppen
-  adminOnly: false,              // nur Gruppen-Admins (Owner immer erlaubt)
-  botAdminOnly: false,           // Bot muss Gruppen-Admin sein
-  ownerOnly: false,              // nur Bot-Owner
-  needsMetadata: false,          // Gruppen-Metadaten vorab laden
-  hidden: false,                 // in !help ausblenden
 };
 ```
 
-3. Bot neu starten (`pm2 restart syrak-bot` oder `npm start`). Der Command wird
-   automatisch erkannt – **keine Registrierung in `index.js` nötig**.
+2. `npm run check` ausführen (Syntaxprüfung).
+3. Bot neu starten oder `!reload` als Owner senden.
+
+Der Loader validiert `name`, `aliases` und `execute`, verhindert doppelte Namen und
+Alias-Konflikte und überspringt fehlerhafte Dateien mit einer Logmeldung, ohne den
+Start abzubrechen.
 
 ### Der `ctx`-Parameter
 
-Jeder Command erhält ein Kontextobjekt mit allem, was er braucht:
-
-| Feld | Typ | Bedeutung |
-|---|---|---|
-| `sock` | Socket | Baileys-Socket für direkte API-Aufrufe |
-| `msg` | object | Rohe WAMessage |
-| `content` | object | Entpackte Nachricht (ohne view-once/ephemeral-Wrapper) |
-| `chatId` | string | JID des Chats |
-| `isGroup` | boolean | Gruppenchat? |
-| `sender` | string | JID des Absenders |
-| `isOwner` | boolean | Absender ist Bot-Owner |
-| `isAdmin` | boolean | Absender ist Gruppen-Admin |
-| `isBotAdmin` | boolean | Bot ist Gruppen-Admin |
-| `groupMetadata` | object\|null | Gruppeninfos (nur wenn geladen) |
-| `args` | string[] | Argumente als Array |
-| `argsText` | string | Argumente als zusammenhängender Text |
-| `prefix` | string | Aktives Präfix |
-| `config` | object | Geladene Konfiguration |
-| `helpers` | object | Utility-Funktionen (siehe unten) |
-| `commands` | Map | Command-Registry |
-| `reply(text)` | function | Antwortet auf die auslösende Nachricht |
-| `send(content)` | function | Sendet beliebigen Inhalt (Bild, Sticker, Kontakt …) |
-| `getGroupMetadata()` | function | Lädt (gecachte) Gruppen-Metadaten |
-
-Wichtige Helper:
-
-```js
-helpers.getQuotedMessage(content)   // zitierte Nachricht (entpackt)
-helpers.getMentionedJids(content)   // Array erwähnter JIDs
-helpers.getQuotedSender(content)    // JID des Zitierten
-helpers.isGroupAdmin(metadata, jid) // Admin-Check
-helpers.isGroupOwner(metadata, jid) // Ersteller-Check
-helpers.findParticipant(metadata, jid)
-helpers.digitsOnly(jid)             // "49151...@s.whatsapp.net" -> "49151..."
-helpers.formatUptime(ms)
-helpers.formatBytes(bytes)
-helpers.formatTime(date)
-```
+| Feld | Bedeutung |
+|---|---|
+| `ctx.msg` | Rohobjekt der Nachricht |
+| `ctx.chatId` | JID des Chats (Gruppe oder DM) |
+| `ctx.sender` | JID des Absenders |
+| `ctx.senderNumber` | Telefonnummer des Absenders |
+| `ctx.isGroup` | `true` in Gruppen |
+| `ctx.isOwner` | `true`, wenn der Absender Owner ist |
+| `ctx.isAdmin` | `true`, wenn der Absender Gruppen-Admin ist |
+| `ctx.botIsAdmin` | `true`, wenn der Bot Gruppen-Admin ist |
+| `ctx.args` | Argumente als Array |
+| `ctx.text` | Argumente als String |
+| `ctx.command` | Aufgerufener Befehlsname |
+| `ctx.reply(text, opts)` | Antwortet auf die auslösende Nachricht |
+| `ctx.send(content, opts)` | Sendet eine eigene Nachricht in den Chat |
+| `ctx.store` | Persistenter Zustand |
+| `ctx.ai` | KI-Schnittstelle |
+| `ctx.helpers` | Hilfsfunktionen |
+| `ctx.config` | Konfiguration |
 
 ### Regeln für Commands
 
-- **Niemals** `process.exit()` in einem Command aufrufen.
-- Fehler **werfen** ist erlaubt – `index.js` fängt sie ab und antwortet mit einer
-  Fehlermeldung, ohne den Bot zu beenden.
-- Netzwerkaufrufe immer mit `timeout` versehen (siehe `weather.js` / `wiki.js`).
-- Keine Secrets in Command-Dateien hardcoden – `ctx.config` nutzen.
-- Ein Command = eine Datei = eine Verantwortlichkeit.
+- Immer `'use strict';` und `module.exports = { ... }`.
+- `execute()` muss eine `async`-Funktion sein.
+- Fehler nicht verschlucken: werfen ist in Ordnung, der Handler fängt sie ab und
+  meldet sie dem Nutzer.
+- Keine globalen Zustände – Persistenz über `ctx.store`.
+- Keine Secrets loggen.
+
+---
+
+## Tests
+
+```bash
+npm test           # alle 171 Tests
+npm run check      # Syntaxprüfung aller 55 JS-Dateien
+```
+
+| Suite | Tests | Inhalt |
+|---|---|---|
+| `legacy-commands.test.js` | 22 | Alle 11 Befehle aus 2.0 – unverändertes Verhalten |
+| `new-commands.test.js` | 49 | Alle 21 neuen Befehle inkl. Aliase und Fehlerfälle |
+| `owner-detection.test.js` | 16 | Owner-Erkennung, LIDs, Gerätekennungen, `fromMe` |
+| `permissions.test.js` | 19 | Owner/Admin/Group/Bot-Admin-Prüfungen |
+| `chat-mode.test.js` | 22 | Trigger-Regeln, Cooldown, Verlauf, KI-Ausfälle |
+| `error-handling.test.js` | 14 | Fehler in Befehlen, Zeitlimits, kaputte Eingaben |
+| `reconnect.test.js` | 20 | Reconnect-Logik (**Simulationen**, siehe Hinweis unten) |
+| `own-messages.test.js` | 9 | Eigene Nachrichten werden korrekt behandelt |
+
+> **Hinweis zur Aussagekraft:** Die Tests laufen gegen den echten Handler mit einem
+> Fake-Socket. Sie prüfen Logik, Rechte und Nachrichtenaufbau – **nicht** eine echte
+> WhatsApp-Verbindung. Die Reconnect-Tests sind ausdrücklich als Simulationen markiert.
+> Ein echter 24/7-Betrieb auf einem Server wurde im Rahmen der Entwicklung **nicht**
+> verifiziert; die Checkliste dafür steht in [`DEPLOYMENT.md`](DEPLOYMENT.md).
 
 ---
 
 ## Stabilität & Reconnect-Logik
 
-`index.js` behandelt Verbindungsabbrüche differenziert:
+| Ereignis | Reaktion |
+|---|---|
+| Verbindungsabbruch (408, 428, 503) | Reconnect mit exponentiellem Backoff + Jitter |
+| `restartRequired` (515) | Sofortiger Reconnect |
+| `loggedOut` (401) | Warten, dann neuer QR-Code – Session ist ungültig |
+| `connectionReplaced` (440) | **Kein** Reconnect – eine andere Instanz nutzt die Session |
+| `badSession` (500) | Session löschen, neu anmelden |
+| Unbekannter Fehler | Reconnect mit Backoff |
 
-| Disconnect-Code | Bedeutung | Reaktion |
-|---|---|---|
-| `401` (`loggedOut`) | Gerät wurde ausgeloggt | Session wird gelöscht, neuer QR-Code wird erzeugt |
-| `440` (`connectionReplaced`) | Andere Instanz nutzt die Session | Prozess beendet sich (nur **eine** Instanz erlaubt) |
-| `515` (`restartRequired`) | Server verlangt Socket-Neustart | Sofortiger Reconnect |
-| `428` / `408` / sonstige | Verbindung verloren / Timeout | Reconnect mit exponentiellem Backoff + Jitter |
+Der Backoff berechnet sich als `min(Basis × 2^(Versuche−1), Maximum)` plus einem
+zufälligen Jitter von 0–750 ms, damit mehrere Instanzen nicht synchron reconnecten.
 
-Zusätzlich:
+Zusätzlich schützt ein **PID-Lock** (`data/bot.lock`) vor dem Doppelstart: Startet man
+den Bot zweimal, beendet sich die zweite Instanz mit einer klaren Meldung, statt die
+Session zu übernehmen.
 
-- **Backoff:** `2s → 4s → 8s → … → max. 60s` (konfigurierbar).
-- **Jitter:** 0–750 ms, damit mehrere Bots nicht synchron reconnecten.
-- **Doppelte Reconnects** werden durch ein `reconnectTimer`-Guard verhindert.
-- **Crash-Schutz:** Unbehandelte Fehler werden geloggt, der Prozess läuft weiter.
-- **Graceful Shutdown:** `SIGINT`/`SIGTERM` schließen den Socket sauber.
+---
+
+## Sicherheit
+
+- **Session-Daten** (`auth_info/`) werden nie committet und nie geloggt. Wer sie hat,
+  hat Vollzugriff auf den WhatsApp-Account.
+- **`.env`** steht in `.gitignore`; `.env.example` enthält nur Platzhalter.
+- **API-Schlüssel** ausschließlich über Umgebungsvariablen. `lib/logger.js` redigiert
+  `apiKey`, `authorization` und ähnliche Felder.
+- **Rechteprüfung** erfolgt immer serverseitig anhand der Absender-JID – nie anhand von
+  Textinhalten, die ein Nutzer beeinflussen kann.
+- **Eingabevalidierung** in allen Befehlen: Längenlimits, Typen, Zahlenbereiche.
+- **Kein `eval`** – `!calculate` nutzt einen eigenen rekursiven Parser.
+- **Minimale Abhängigkeiten** – nur 4 Pakete: `@whiskeysockets/baileys`, `pino`,
+  `qrcode-terminal`, `sharp`. Kein `axios`, kein `dotenv`, keine Datenbank.
+- **Keine eingehenden Ports** – der Bot verbindet sich nur ausgehend.
 
 ---
 
@@ -401,67 +684,55 @@ Zusätzlich:
 
 ### Der QR-Code erscheint nicht
 
-- Prüfe, ob `auth_info/` bereits eine gültige Session enthält. Wenn ja, verbindet
-  sich der Bot ohne QR. Für einen neuen Login: `rm -rf auth_info` und neu starten.
-- Bei PM2: `pm2 logs syrak-bot` – der QR steht in den Logs, nicht in der Konsole.
+`pm2 logs syrak-bot` prüfen. Bei bereits vorhandener Session in `auth_info/` wird kein
+QR-Code erzeugt – dann ist der Bot schon angemeldet. Zum Neu-Anmelden `auth_info/`
+leeren.
 
 ### „Connection closed (Code 401)“ / ständig neuer QR
 
-Das Gerät wurde in WhatsApp unter *Verknüpfte Geräte* entfernt. Der Bot löscht
-die Session automatisch und zeigt einen neuen QR. Scanne ihn erneut.
+Die Session ist ungültig (z. B. am Handy abgemeldet). `auth_info/` löschen und neu
+scannen.
 
 ### „Code 440 – Session übernommen“
 
-Es läuft mehr als eine Instanz mit derselben Session. Beende alle anderen
-Prozesse (`pm2 list`, `ps aux | grep node`) und stelle sicher, dass
-`instances: 1` gesetzt ist.
+Eine zweite Instanz nutzt dieselbe Session. Prüfen:
+
+```bash
+pm2 list
+ps aux | grep node
+```
+
+Nur **eine** Instanz darf laufen (`instances: 1`). Der PID-Lock verhindert das
+normalerweise automatisch.
 
 ### `!sticker` funktioniert nicht bei Videos
 
-Für animierte Sticker wird **ffmpeg** benötigt:
-
-```bash
-sudo apt update && sudo apt install -y ffmpeg
-```
-
-Bilder funktionieren ohne ffmpeg (via `sharp`).
+`ffmpeg` fehlt: `sudo apt install ffmpeg`. Für Bilder wird `ffmpeg` nicht benötigt.
 
 ### `sharp` lässt sich nicht installieren
 
-`sharp` nutzt vorkompilierte Binaries. Auf exotischen Plattformen:
-
-```bash
-npm rebuild sharp --verbose
-```
-
-oder Node.js auf eine LTS-Version (20/22) aktualisieren.
+Node-Version prüfen (`node -v`, ≥ 20). Auf sehr alten Systemen hilft
+`npm rebuild sharp` oder `npm install --build-from-source sharp`.
 
 ### Bot reagiert nicht in einer Gruppe
 
-- Ist die Gruppe in `ALLOWED_GROUPS` freigeschaltet (falls gesetzt)?
-- Steht sie in `BLOCKED_GROUPS`?
-- Wurde das Präfix korrekt verwendet (`!befehl`)?
-- Für Admin-Befehle: Ist der Bot selbst Admin? (`!info` zeigt es an)
+1. Ist die Gruppe in `BLOCKED_GROUPS`?
+2. Ist `ALLOWED_GROUPS` gesetzt und die Gruppe nicht enthalten?
+3. Beginnt der Befehl mit dem Präfix (falls `PREFIX_REQUIRED=true`)?
+4. Ist der Absender berechtigt (bei Admin-Befehlen)?
 
 ### Logs sind zu laut / zu leise
 
-`LOG_LEVEL` setzen: `debug` für Fehlersuche, `warn` für ruhigen Betrieb.
-Baileys-interne Logs werden nur bei `debug`/`trace` ausgegeben.
+`LOG_LEVEL` anpassen: `debug` für mehr, `warn` für weniger.
 
----
+### Der Bot antwortet doppelt
 
-## Sicherheit
-
-- `auth_info/` enthält die vollständigen Login-Daten deines WhatsApp-Accounts.
-  **Niemals** teilen, committen oder in Backups ohne Verschlüsselung ablegen.
-- `.env` und `auth_info/` sind in `.gitignore` ausgeschlossen.
-- Owner-Nummern nur über Umgebungsvariablen setzen, wenn das Repo öffentlich ist.
-- Der Bot sollte mit einem **eigenen WhatsApp-Konto** betrieben werden, nicht mit
-  dem privaten Hauptkonto.
-- Keine `sudo`-Rechte für den Bot-Prozess nötig – ein normaler Benutzer genügt.
+`PROCESS_OWN_MESSAGES` muss `false` sein (Standard). Steht es auf `true`, verarbeitet
+der Bot seine eigenen Nachrichten und kann Schleifen erzeugen.
 
 ---
 
 ## Lizenz
 
-MIT – siehe `package.json`.
+MIT – siehe Repository. Nutzung auf eigene Verantwortung; die Nutzung eines
+WhatsApp-Accounts als Bot kann gegen die Nutzungsbedingungen von WhatsApp verstoßen.
