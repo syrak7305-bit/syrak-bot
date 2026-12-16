@@ -308,7 +308,21 @@ pm2 restart syrak-bot
 pm2 logs syrak-bot --lines 50
 ```
 
-Häufigste Ursache: `auth_info/` enthält eine abgelaufene Session. Dann:
+Zuerst prüfen, ob überhaupt eine QR-Zeile im Log steht:
+
+- **`QR-Code erhalten (#1) …` ist da, aber keine Grafik:** `qrcode-terminal`
+  fehlt. Auf dem Server `npm install` ausführen.
+- **Keine QR-Zeile, nur `Socket erstellt – warte auf Verbindung/QR-Code …`:**
+  Der Bot erreicht WhatsApp nicht. DNS prüfen:
+  `getent hosts web.whatsapp.com` und `curl -I https://web.whatsapp.com`.
+  Bei `EAI_AGAIN` ist der DNS-Server des Servers das Problem
+  (`/etc/resolv.conf`, z. B. `1.1.1.1` eintragen).
+- **`QR-Code konnte nicht angezeigt werden`:** Das Terminal kann keine
+  Blockzeichen darstellen. Mit `LOG_LEVEL=debug` werden die Rohdaten geloggt.
+
+Häufigste Ursache für eine veraltete Anmeldung: `auth_info/` enthält eine
+abgelaufene Session. Der Bot archiviert sie bei `401`/`500` selbst nach
+`auth_info.invalid-<Zeitstempel>` – es geht also nichts verloren. Manuell:
 
 ```bash
 pm2 stop syrak-bot
@@ -316,6 +330,11 @@ mv auth_info auth_info.alt
 pm2 start ecosystem.config.js
 pm2 logs syrak-bot
 ```
+
+> **Hinweis:** Der Bot löscht Sessions nie. Bei `loggedOut` (401) oder
+> `badSession` (500) wird der Ordner nur umbenannt. Willst du die alten
+> Archive loswerden, entferne sie bewusst selbst:
+> `rm -rf auth_info.invalid-*`
 
 ### „Ein weiterer Client hat die Session übernommen“ (Code 440)
 

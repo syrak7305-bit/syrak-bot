@@ -11,10 +11,14 @@ Abstürze werden abgefangen, die Session bleibt über Neustarts hinweg erhalten 
 optionaler **KI-Chatmodus** erlaubt natürliche Gespräche, ohne dass der Bot ungefragt
 auf jede Nachricht antwortet.
 
-> **Neu in 3.1:** Owner-Erkennung repariert (eigenes Konto = Owner, robuste
+> **Neu in 3.1:** QR-Code wird wieder angezeigt (der `onQr`-Callback war leer –
+> der Bot blieb deshalb stumm bei „warte auf QR-Code“), Session wird bei
+> `loggedOut`/`badSession` **archiviert statt gelöscht**, alte Sockets werden vor
+> einem Reconnect geschlossen, Reconnects können nicht mehr verloren gehen.
+> Owner-Erkennung repariert (eigenes Konto = Owner, robuste
 > Nummern-Normalisierung, `OWNER_JIDS`, LID↔Telefonnummer), `!sticker` und die
 > Moderationsbefehle wieder funktionsfähig, Alias-Konflikt „kontakt“ gelöst,
-> 200 automatisierte Tests.
+> 217 automatisierte Tests.
 >
 > **Neu in 3.0:** 32 Befehle statt 11, modulare `lib/`-Architektur, KI-Chatmodus,
 > Rechte-System pro Befehl, vollständige
@@ -151,7 +155,7 @@ syrak-bot/
 │   ├── check.js             # Syntaxprüfung aller JS-Dateien
 │   └── dump-commands.js     # Entwicklerhilfe: Befehlsliste ausgeben
 │
-├── test/                    # 10 Test-Suites, 200 Tests
+├── test/                    # 12 Test-Suites, 217 Tests
 │   ├── helpers/harness.js   # Testumgebung mit Fake-Socket
 │   ├── legacy-commands.test.js
 │   ├── new-commands.test.js
@@ -345,8 +349,24 @@ Im Terminal erscheint ein QR-Code. Scanne ihn mit WhatsApp →
 Nach dem Login steht im Log:
 
 ```text
-✅ Verbunden mit WhatsApp
+✅ WhatsApp-Verbindung hergestellt – Bot ist online.
 ```
+
+### Wenn kein QR-Code erscheint
+
+Der QR-Code wird von `lib/qr.js` über `qrcode-terminal` gezeichnet. Erscheint er
+nicht, prüfe in dieser Reihenfolge:
+
+| Symptom | Ursache | Lösung |
+|---|---|---|
+| `QR-Code erhalten (#1) …` erscheint, aber keine Grafik | `qrcode-terminal` fehlt | `npm install` |
+| Weder QR noch „Verbinde mit WhatsApp …“ | DNS/Netzwerk blockiert (`EAI_AGAIN`) | Internet prüfen, DNS testen: `getent hosts web.whatsapp.com` |
+| `Verbindung geschlossen (Code 440)` | Eine zweite Instanz nutzt dieselbe Session | Nur **eine** Instanz laufen lassen (`pm2 delete` / `pm2 stop`) |
+| Endlos „Reconnect in …s“ | Session defekt | Log prüfen; Session wird automatisch archiviert und ein neuer QR erzeugt |
+| `Verbindung geschlossen (Code 401)` | Gerät wurde ausgeloggt | Neuen QR-Code scannen (alte Session liegt unter `auth_info.invalid-…`) |
+
+Die QR-Daten werden zusätzlich mit `debug`-Level geloggt (`LOG_LEVEL=debug`),
+falls das Terminal keine Blockzeichen darstellen kann.
 
 ### Über PM2 (headless Server)
 
@@ -660,8 +680,8 @@ Start abzubrechen.
 ## Tests
 
 ```bash
-npm test           # alle 200 Tests
-npm run check      # Syntaxprüfung aller 57 JS-Dateien
+npm test           # alle 217 Tests
+npm run check      # Syntaxprüfung aller 59 JS-Dateien
 npm run commands   # Befehlsregister ausgeben (32 Befehle)
 ```
 
@@ -675,8 +695,10 @@ npm run commands   # Befehlsregister ausgeben (32 Befehle)
 | `permissions.test.js` | 19 | Owner/Admin/Group/Bot-Admin-Prüfungen |
 | `chat-mode.test.js` | 22 | Trigger-Regeln, Cooldown, Verlauf, KI-Ausfälle |
 | `error-handling.test.js` | 14 | Fehler in Befehlen, Zeitlimits, kaputte Eingaben |
-| `reconnect.test.js` | 20 | Reconnect-Logik (**Simulationen**, siehe Hinweis unten) |
+| `reconnect.test.js` | 26 | Reconnect-Logik, QR-Fallback, badSession (**Simulationen**, siehe Hinweis unten) |
 | `own-messages.test.js` | 13 | Eigene Nachrichten: Verarbeitung, Dedupe, Echo-Schutz, keine Selbst-Antwort-Schleife |
+| `qr.test.js` | 5 | QR-Code-Rendering im Terminal, leere/kaputte Eingaben |
+| `session.test.js` | 6 | Session wird archiviert, niemals gelöscht |
 
 > **Hinweis zur Aussagekraft:** Die Tests laufen gegen den echten Handler mit einem
 > Fake-Socket. Sie prüfen Logik, Rechte und Nachrichtenaufbau – **nicht** eine echte
@@ -692,9 +714,9 @@ npm run commands   # Befehlsregister ausgeben (32 Befehle)
 |---|---|
 | Verbindungsabbruch (408, 428, 503) | Reconnect mit exponentiellem Backoff + Jitter |
 | `restartRequired` (515) | Sofortiger Reconnect |
-| `loggedOut` (401) | Warten, dann neuer QR-Code – Session ist ungültig |
+| `loggedOut` (401) | Session **archivieren** (nicht löschen), dann neuer QR-Code |
 | `connectionReplaced` (440) | **Kein** Reconnect – eine andere Instanz nutzt die Session |
-| `badSession` (500) | Session löschen, neu anmelden |
+| `badSession` (500) | Session **archivieren** (nicht löschen), neu anmelden |
 | Unbekannter Fehler | Reconnect mit Backoff |
 
 Der Backoff berechnet sich als `min(Basis × 2^(Versuche−1), Maximum)` plus einem
