@@ -1,0 +1,19 @@
+{
+  "name": "syrak-whatsapp-bot",
+  "version": "1.0.0",
+  "description": "Advanced Syrak WhatsApp Bot",
+  "main": "index.js",
+  "scripts": {
+    "start": "node index.js"
+  },
+  "dependencies": {
+    "@whiskeysockets/baileys": "^6.7.0",
+    "baileys-midweb": "^latest",
+    "qrcode-terminal": "^0.12.0",
+    "axios": "^1.6.0",
+    "express": "^4.18.2",
+    "node-fetch": "^3.3.2"
+  },
+  "author": "Syrak",
+  "license": "MIT"
+}
