@@ -18,6 +18,9 @@ module.exports = {
   description: 'Schaltet den KI-Chatmodus für diesen Chat ein oder aus.',
   usage: '!chat <on|off|status>',
   category: 'Chat',
+  // In Gruppen wird die Adminrolle geprüft – dafür werden die
+  // Gruppenmetadaten benötigt.
+  needsMetadata: true,
 
   async execute(ctx) {
     const { args, chatId, isGroup, isAdmin, isOwner, store, ai, prefix, reply, config } = ctx;
