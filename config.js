@@ -362,12 +362,12 @@ if (!['off', 'dm', 'all'].includes(config.chatMode.defaultMode)) {
 function jidInList(jid, list) {
   if (!jid || !Array.isArray(list) || list.length === 0) return false;
 
-  const numeric = digitsOnly(String(jid).split('@')[0]);
+  const numeric = digitsOnly(stripDevice(jid));
 
   return list.some((entry) => {
     const entryString = String(entry).trim();
     if (entryString === jid) return true;
-    return numeric !== '' && digitsOnly(entryString.split('@')[0]) === numeric;
+    return numeric !== '' && digitsOnly(stripDevice(entryString)) === numeric;
   });
 }
 
@@ -392,20 +392,33 @@ function isGroupAllowed(chatId) {
  * @param {string} jid
  * @returns {boolean}
  */
+/**
+ * Entfernt eine Gerätekennung aus dem JID-Nutzerteil.
+ *
+ * Baileys liefert gelegentlich `4915111111111:12@s.whatsapp.net`.
+ * Für Vergleiche zählt nur die Nummer bzw. die LID.
+ *
+ * @param {string} jid
+ * @returns {string}
+ */
+function stripDevice(jid) {
+  return String(jid).trim().split('@')[0].split(':')[0];
+}
+
 function isOwnerJid(jid) {
   if (!jid) return false;
 
   const value = String(jid).trim();
-  const numeric = digitsOnly(value.split('@')[0]);
+  const numeric = digitsOnly(stripDevice(value));
   if (!numeric) return false;
 
-  if (config.ownerNumbers.some((owner) => digitsOnly(owner) === numeric)) return true;
+  if (config.ownerNumbers.some((owner) => digitsOnly(stripDevice(owner)) === numeric)) return true;
 
   // LID-Vergleich: exakt oder über den numerischen Teil
   return config.ownerLids.some((lid) => {
     const lidString = String(lid).trim();
     if (lidString === value) return true;
-    return digitsOnly(lidString.split('@')[0]) === numeric;
+    return digitsOnly(stripDevice(lidString)) === numeric;
   });
 }
 
