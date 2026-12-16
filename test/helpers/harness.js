@@ -214,6 +214,10 @@ function createHarness(options = {}) {
     config.replyToUnknownCommands = true;
   }
 
+  /* ---- Eigenes Konto als Owner registrieren (wie index.js) ----------- */
+  const originalSelfJids = config.getSelfJids();
+  config.setSelfJids([BOT_JID]);
+
   /* ---- Temporäres Datenverzeichnis ---------------------------------- */
   const tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), 'syrak-test-'));
   const stateFile = path.join(tmpDir, 'state.json');
@@ -357,6 +361,8 @@ function createHarness(options = {}) {
       for (const [key, value] of Object.entries(original)) {
         config[key] = value;
       }
+
+      config.setSelfJids(originalSelfJids);
     },
   };
 

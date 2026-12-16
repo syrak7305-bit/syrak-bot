@@ -93,13 +93,31 @@ chmod 600 .env
 nano .env
 ```
 
-Mindestens diese Werte eintragen:
+Am einfachsten die Owner-Nummer über das Skript setzen – es normalisiert die
+Schreibweise und schreibt sie nur in die lokale `.env`:
+
+```bash
+npm run setup:owner -- +4915112345678
+```
+
+Oder von Hand:
 
 ```env
-OWNER_NUMBERS=4915112345678      # deine Nummer, ohne + und ohne führende 0
+OWNER_NUMBERS=4915112345678      # +49 151 12345678 wird genauso erkannt
 BOT_NAME=SyrakBot
 LOG_LEVEL=info
 CHAT_MODE_DEFAULT=dm
+```
+
+Weitere sinnvolle Werte:
+
+```env
+# Das eigene Konto ist automatisch Owner (Standard: true)
+OWNER_AUTO_SELF=true
+
+# Eigene Nachrichten verarbeiten, damit du vom Handy aus steuern kannst
+PROCESS_OWN_MESSAGES=true
+EMIT_OWN_EVENTS=true
 ```
 
 Für den KI-Chatmodus zusätzlich:
@@ -113,6 +131,43 @@ AI_MODEL=gpt-4o-mini
 > **Sicherheit:** Die `.env` enthält Geheimnisse. Sie steht in `.gitignore`
 > und darf niemals committet oder weitergegeben werden. `chmod 600` sorgt
 > dafür, dass nur der Besitzer sie lesen kann.
+
+### 3.3b Dasselbe WhatsApp-Konto auf dem Server betreiben (Multi-Device)
+
+Das ist der wichtigste Punkt für deinen Fall: Der Bot läuft auf **deinem**
+WhatsApp-Konto, aktuell lokal auf dem Chromebook. WhatsApp erlaubt bis zu
+**vier verknüpfte Geräte** gleichzeitig – das Handy bleibt dabei normal
+nutzbar. Der Bot auf dem VPS ist einfach ein weiteres verknüpftes Gerät.
+
+**Wichtig: Es darf immer nur EINE Bot-Instanz mit derselben Session laufen.**
+Zwei gleichzeitig führen zu `Disconnect 440 (conflict)` – und WhatsApp kann
+die Verknüpfung des älteren Geräts lösen. Deshalb:
+
+1. **Lokal stoppen:** auf dem Chromebook `Strg + C` bzw. `npm run pm2:stop`.
+2. **Session übertragen** (empfohlen, kein neuer QR-Code nötig):
+
+   ```bash
+   # auf dem Chromebook:
+   rsync -av --progress auth_info/ BENUTZER@DEINE.SERVER.IP:~/syrak-bot/auth_info/
+
+   # Rechte auf dem Server einschränken:
+   chmod -R 700 ~/syrak-bot/auth_info
+   ```
+
+   Alternative ohne Kopieren: auf dem Server `npm start` ausführen und den
+   QR-Code mit **demselben** Handy scannen. Das ist ein zusätzliches
+   verknüpftes Gerät; die alte lokale Session bleibt gültig, darf aber nicht
+   parallel laufen.
+3. **Auf dem Server starten:** `pm2 start ecosystem.config.js && pm2 save`.
+4. **Prüfen:** im Chat `!ping` und `!server` senden.
+
+Wenn du später wieder lokal testen willst: erst `pm2 stop syrak-bot` auf dem
+Server, dann lokal starten. Der Instanz-Lock (`data/bot.lock`) verhindert
+Doppelstarts nur **innerhalb** eines Rechners, nicht über zwei Rechner hinweg.
+
+> **Ehrlich gesagt:** Ein 24/7-Betrieb ist erst dann erreicht, wenn der Bot auf
+> einem dauerhaft laufenden Server mit `pm2 save` + `pm2 startup` läuft. Bis
+> dahin läuft er nur so lange, wie dein Chromebook an und online ist.
 
 ### 3.4 Erster Start und QR-Code scannen
 
@@ -133,11 +188,16 @@ die Session liegt jetzt in `auth_info/` und bleibt erhalten.
 
 ```bash
 npm run check     # Syntaxprüfung aller Dateien
-npm test          # 171 automatisierte Tests
+npm test          # automatisierte Tests (Mock-Tests, kein echtes WhatsApp)
+npm run commands  # listet alle geladenen Befehle (muss 32 sein)
 ```
 
-Erwartete Ausgabe: `✅ Syntaxprüfung: 55 Dateien in Ordnung.` und
-`# pass 171`.
+Erwartete Ausgabe: `✅ Syntaxprüfung: 57 Dateien in Ordnung.`,
+`# pass 200` und `Gesamt: 32 Befehle`.
+
+> Die Tests laufen gegen einen Fake-Socket. Sie beweisen die Logik, **nicht**
+> die echte WhatsApp-Verbindung. Den echten Test machst du mit `!ping` und
+> `!server` im Chat.
 
 ---
 

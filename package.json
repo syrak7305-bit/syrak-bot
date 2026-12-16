@@ -1,6 +1,6 @@
 {
   "name": "syrak-bot",
-  "version": "3.0.0",
+  "version": "3.1.0",
   "description": "Modularer, 24/7-tauglicher WhatsApp-Gruppenbot mit optionalem KI-Chatmodus auf Basis von @whiskeysockets/baileys",
   "main": "index.js",
   "type": "commonjs",
@@ -16,7 +16,9 @@
     "pm2:stop": "pm2 stop ecosystem.config.js",
     "pm2:restart": "pm2 restart ecosystem.config.js",
     "pm2:logs": "pm2 logs syrak-bot",
-    "pm2:delete": "pm2 delete ecosystem.config.js"
+    "pm2:delete": "pm2 delete ecosystem.config.js",
+    "setup:owner": "node scripts/setup-owner.js",
+    "commands": "node scripts/dump-commands.js"
   },
   "keywords": [
     "whatsapp",

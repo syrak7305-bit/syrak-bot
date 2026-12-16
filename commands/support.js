@@ -6,7 +6,7 @@
 
 module.exports = {
   name: 'support',
-  aliases: ['hilfe2', 'kontakt'],
+  aliases: ['hilfe2', 'kontakt', 'contact', 'kontakte'],
   description: 'Zeigt Support- und Kontaktmöglichkeiten.',
   usage: '!support',
   category: 'Allgemein',

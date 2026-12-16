@@ -19,6 +19,7 @@ const {
   OWNER_JID,
   BOT_JID,
 } = require('./helpers/harness');
+const config = require('../config');
 
 const ADMIN_JID = '4915133333333@s.whatsapp.net';
 
@@ -111,7 +112,7 @@ test('!about stellt den Bot vor', async () => {
     const text = lastText(env);
 
     assert.match(text, /SyrakBot/i);
-    assert.match(text, /3\.0\.0/);
+    assert.match(text, new RegExp(config.version.replace(/\./g, '\\.')));
   } finally {
     env.cleanup();
   }
@@ -165,7 +166,7 @@ test('!status funktioniert für Admins und zeigt Version', async () => {
     const text = lastText(env);
 
     assert.match(text, /Bot-Status/i);
-    assert.match(text, /3\.0\.0/);
+    assert.match(text, new RegExp(config.version.replace(/\./g, '\\.')));
     assert.match(text, /KI/i);
   } finally {
     env.cleanup();

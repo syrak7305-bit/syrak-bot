@@ -13,7 +13,32 @@
  */
 
 const { spawn } = require('child_process');
-const sharp = require('sharp');
+
+/**
+ * `sharp` wird erst beim ersten Sticker geladen.
+ *
+ * Grund: Fehlt das native Modul (z. B. weil die Installation auf einem
+ * Chromebook-Container unvollständig war), würde ein `require('sharp')` am
+ * Dateianfang den kompletten Befehl unbrauchbar machen – er würde beim Laden
+ * der Registry scheitern und der Bot meldete nur 31 statt 32 Befehle.
+ * Jetzt lädt der Befehl immer und erklärt bei Bedarf, was fehlt.
+ */
+let sharpModule = null;
+let sharpLoadError = null;
+
+function loadSharp() {
+  if (sharpModule) return sharpModule;
+  if (sharpLoadError) throw sharpLoadError;
+
+  try {
+    // eslint-disable-next-line global-require
+    sharpModule = require('sharp');
+    return sharpModule;
+  } catch (error) {
+    sharpLoadError = error;
+    throw error;
+  }
+}
 
 const SUPPORTED_TYPES = ['imageMessage', 'videoMessage', 'documentMessage'];
 
@@ -54,6 +79,8 @@ function hasFfmpeg() {
  * @returns {Promise<Buffer>}
  */
 async function imageToWebp(buffer, options) {
+  const sharp = loadSharp();
+
   return sharp(buffer, { animated: true, failOn: 'none' })
     .resize({
       width: options.size,
@@ -158,6 +185,20 @@ module.exports = {
     }
 
     const isVideo = type === 'videoMessage';
+
+    if (!isVideo) {
+      try {
+        loadSharp();
+      } catch {
+        await reply(
+          '⚠️ Das Bildmodul *sharp* ist nicht verfügbar.\n' +
+            'Bitte im Projektordner ausführen:\n' +
+            '`npm install sharp` bzw. `npm rebuild sharp`\n' +
+            'Danach den Bot neu starten (oder als Owner `!reload` senden).',
+        );
+        return;
+      }
+    }
 
     if (isVideo && !(await hasFfmpeg())) {
       await reply(

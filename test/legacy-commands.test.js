@@ -19,6 +19,7 @@ const {
   OWNER_JID,
   BOT_JID,
 } = require('./helpers/harness');
+const config = require('../config');
 
 const ADMIN_JID = '4915133333333@s.whatsapp.net';
 
@@ -164,7 +165,7 @@ test('!info zeigt Version und Systemdaten', async () => {
     await env.runCommand('!info', { chatId: USER_JID });
     const text = env.lastSent()?.content?.text || '';
 
-    assert.match(text, /3\.0\.0/);
+    assert.match(text, new RegExp(config.version.replace(/\./g, '\\.')));
     assert.match(text, /Node\.js/i);
     assert.match(text, /Präfix/i);
   } finally {
@@ -178,7 +179,7 @@ test('!info ist über den Alias botinfo erreichbar', async () => {
     await env.runCommand('!botinfo', { chatId: USER_JID });
     const text = env.lastSent()?.content?.text || '';
 
-    assert.match(text, /3\.0\.0/);
+    assert.match(text, new RegExp(config.version.replace(/\./g, '\\.')));
   } finally {
     env.cleanup();
   }

@@ -82,7 +82,7 @@ const config = {
   /* ------------------------------------------------------------------ */
 
   /** Version – wird in !about / !status angezeigt */
-  version: '3.0.0',
+  version: '3.1.0',
 
   /** Anzeigename des Bots */
   botName: (process.env.BOT_NAME || 'SyrakBot').trim(),
@@ -102,6 +102,29 @@ const config = {
    * Wenn der Owner in Gruppen nicht erkannt wird, hier die LID eintragen.
    */
   ownerLids: toList(process.env.OWNER_LIDS, []),
+
+  /**
+   * Zusätzliche Owner-Identitäten als vollständige JID.
+   * Erlaubt beide Formen: `4915112345678@s.whatsapp.net` und `123456789@lid`.
+   * Praktisch, wenn man die JID direkt aus den Logs kennt.
+   */
+  ownerJids: toList(process.env.OWNER_JIDS, []),
+
+  /**
+   * Ländervorwahl für nationale Nummern.
+   * `0151 12345678` wird damit zu `4915112345678`.
+   */
+  defaultCountryCode: digitsOnly(process.env.DEFAULT_COUNTRY_CODE || '49') || '49',
+
+  /**
+   * Das eigene WhatsApp-Konto (die Nummer, mit der der Bot verbunden ist)
+   * gilt automatisch als Owner.
+   *
+   * Das ist der Normalfall: Der Bot läuft auf dem Konto seines Besitzers.
+   * Ohne diese Automatik müsste man die eigene Nummer zusätzlich in
+   * `OWNER_NUMBERS` eintragen – und genau daran ist 3.0 gescheitert.
+   */
+  ownerAutoSelf: toBool(process.env.OWNER_AUTO_SELF, true),
 
   /** Name in der Kontaktkarte von !owner */
   ownerDisplayName: process.env.OWNER_NAME || 'SyrakBot Owner',
@@ -175,24 +198,26 @@ const config = {
   /**
    * Eigene Nachrichten verarbeiten?
    *
-   * false (Standard): Der Bot ignoriert alles, was von der eigenen Nummer
-   * kommt. Sicher, aber man kann den Bot nicht von der eigenen Nummer aus
-   * steuern.
+   * true (Standard): Der Bot verarbeitet auch Nachrichten des eigenen Kontos.
+   * Das ist der Normalfall, weil der Bot auf dem Konto seines Besitzers läuft –
+   * nur so kann der Owner vom eigenen Handy aus Befehle senden.
    *
-   * true: Der Bot verarbeitet auch eigene Nachrichten. Nachrichten, die der
-   * Bot selbst gesendet hat, werden trotzdem erkannt und übersprungen.
-   * Nützlich zum Testen – bewusst einschalten.
+   * Nachrichten, die der Bot selbst gesendet hat, werden über die
+   * Nachrichten-ID **und** über einen Text-Abgleich erkannt und übersprungen.
+   * Damit ist eine Antwort-Schleife ausgeschlossen.
    */
-  processOwnMessages: toBool(process.env.PROCESS_OWN_MESSAGES, false),
+  processOwnMessages: toBool(process.env.PROCESS_OWN_MESSAGES, true),
 
   /** Auch `append`-Events (Offline-Historie) verarbeiten */
   processAppend: toBool(process.env.PROCESS_APPEND, false),
 
   /**
-   * Baileys soll eigene Events emittieren. Wird nur gebraucht, wenn
-   * `processOwnMessages` aktiv ist.
+   * Baileys soll eigene Events emittieren.
+   *
+   * Wird gebraucht, damit Nachrichten, die vom Handy des Owners gesendet
+   * werden, beim Bot ankommen (Multi-Device).
    */
-  emitOwnEvents: toBool(process.env.EMIT_OWN_EVENTS, false),
+  emitOwnEvents: toBool(process.env.EMIT_OWN_EVENTS, true),
 
   /* ------------------------------------------------------------------ */
   /*  Daten / Persistenz                                                 */
@@ -325,6 +350,14 @@ const config = {
 };
 
 /* ---------------------------------------------------------------------- */
+/*  Normalisierung der Owner-Nummern                                       */
+/* ---------------------------------------------------------------------- */
+
+// "+49 151 12345678", "0151 12345678", "0049…" → immer "4915112345678".
+// Dadurch sind Vergleiche, Kontaktkarten und Logs einheitlich.
+config.ownerNumbers = config.ownerNumbers.map(normalizePhone).filter(Boolean);
+
+/* ---------------------------------------------------------------------- */
 /*  Validierung                                                            */
 /* ---------------------------------------------------------------------- */
 
@@ -405,21 +438,164 @@ function stripDevice(jid) {
   return String(jid).trim().split('@')[0].split(':')[0];
 }
 
+/**
+ * Normalisiert eine Telefonnummer auf die reine internationale Ziffernform.
+ *
+ * Beispiele (Standard-Ländervorwahl 49):
+ *   "+49 151 12345678"     → 4915112345678
+ *   "0049 151 12345678"    → 4915112345678
+ *   "0151 12345678"        → 4915112345678
+ *   "+49 (0) 151 12345678" → 4915112345678
+ *   "4915112345678:12@s.whatsapp.net" → 4915112345678
+ *
+ * @param {string} value
+ * @returns {string}
+ */
+function normalizePhone(value) {
+  let digits = digitsOnly(stripDevice(value));
+  if (!digits) return '';
+
+  const countryCode = config.defaultCountryCode || '49';
+
+  // Internationale Amtskennzahl "00" → entfernen
+  if (digits.startsWith('00')) {
+    digits = digits.slice(2);
+  }
+
+  if (digits.startsWith(`${countryCode}0`)) {
+    // "+49 (0) 163 …" → die eingeklammerte Null entfernen
+    digits = countryCode + digits.slice(countryCode.length + 1);
+  } else if (digits.startsWith('0')) {
+    // Nationale Schreibweise "0163 …" → Ländervorwahl davor
+    digits = countryCode + digits.slice(1);
+  }
+
+  return digits;
+}
+
+/**
+ * Ist die JID eine Telefonnummer (PN)?
+ *
+ * @param {string} jid
+ * @returns {boolean}
+ */
+function isPhoneJid(jid) {
+  const value = String(jid || '').trim();
+  if (!value) return false;
+  return !value.includes('@') || value.endsWith('@s.whatsapp.net') || value.endsWith('@c.us');
+}
+
+/**
+ * Ist die JID eine LID (`…@lid`)?
+ *
+ * @param {string} jid
+ * @returns {boolean}
+ */
+function isLidJid(jid) {
+  return String(jid || '').trim().endsWith('@lid');
+}
+
+/**
+ * Bezeichnen zwei JIDs dieselbe Kennung? Gerätekennungen (`:12`) werden
+ * ignoriert.
+ *
+ * @param {string} a
+ * @param {string} b
+ * @returns {boolean}
+ */
+function sameJid(a, b) {
+  const left = String(a || '').trim();
+  const right = String(b || '').trim();
+  if (!left || !right) return false;
+  if (left === right) return true;
+
+  const digitsA = digitsOnly(stripDevice(left));
+  const digitsB = digitsOnly(stripDevice(right));
+  return digitsA !== '' && digitsA === digitsB;
+}
+
+/**
+ * Eigene JIDs des Bot-Kontos (Nummer + LID).
+ *
+ * Wird beim Start aus den WhatsApp-Credentials gefüllt. Damit gilt das eigene
+ * Konto automatisch als Owner (`OWNER_AUTO_SELF`).
+ *
+ * @type {string[]}
+ */
+const selfJids = [];
+
+/**
+ * Registriert die eigenen JIDs des Bot-Kontos.
+ *
+ * @param {string[]|string} jids
+ * @returns {string[]}
+ */
+function registerSelfJids(jids) {
+  const list = Array.isArray(jids) ? jids : [jids];
+
+  for (const jid of list) {
+    if (!jid) continue;
+    const value = String(jid).trim();
+    if (!value) continue;
+    if (!selfJids.some((entry) => sameJid(entry, value))) selfJids.push(value);
+  }
+
+  return [...selfJids];
+}
+
+/**
+ * @returns {string[]} Kopie der registrierten eigenen JIDs
+ */
+function getSelfJids() {
+  return [...selfJids];
+}
+
+/**
+ * Ersetzt die registrierten eigenen JIDs (für Tests).
+ *
+ * @param {string[]} jids
+ * @returns {string[]}
+ */
+function setSelfJids(jids) {
+  selfJids.length = 0;
+  return registerSelfJids(jids || []);
+}
+
+/**
+ * Gehört eine Nummer/JID zum Bot-Owner?
+ *
+ * Reihenfolge:
+ *   1. eigenes Bot-Konto (OWNER_AUTO_SELF, Standard an)
+ *   2. explizite JIDs (OWNER_JIDS)
+ *   3. Telefonnummern (OWNER_NUMBERS, normalisiert)
+ *   4. LIDs (OWNER_LIDS)
+ *
+ * @param {string} jid
+ * @returns {boolean}
+ */
 function isOwnerJid(jid) {
   if (!jid) return false;
 
   const value = String(jid).trim();
-  const numeric = digitsOnly(stripDevice(value));
-  if (!numeric) return false;
+  if (!value) return false;
 
-  if (config.ownerNumbers.some((owner) => digitsOnly(stripDevice(owner)) === numeric)) return true;
+  // 1. Eigenes Konto
+  if (config.ownerAutoSelf && selfJids.some((self) => sameJid(self, value))) return true;
 
-  // LID-Vergleich: exakt oder über den numerischen Teil
-  return config.ownerLids.some((lid) => {
-    const lidString = String(lid).trim();
-    if (lidString === value) return true;
-    return digitsOnly(stripDevice(lidString)) === numeric;
-  });
+  // 2. Explizit konfigurierte JIDs
+  if (config.ownerJids.some((entry) => sameJid(entry, value))) return true;
+
+  // 3. Telefonnummern – nur für Telefon-JIDs vergleichen, damit eine LID
+  //    nicht versehentlich mit einer Nummer kollidiert.
+  if (isPhoneJid(value)) {
+    const numeric = normalizePhone(value);
+    if (numeric && config.ownerNumbers.some((owner) => normalizePhone(owner) === numeric)) {
+      return true;
+    }
+  }
+
+  // 4. LIDs
+  return config.ownerLids.some((lid) => sameJid(lid, value));
 }
 
 /**
@@ -444,4 +620,12 @@ module.exports = Object.assign(config, {
   isAiConfigured,
   jidInList,
   digitsOnly,
+  stripDevice,
+  normalizePhone,
+  sameJid,
+  isPhoneJid,
+  isLidJid,
+  registerSelfJids,
+  getSelfJids,
+  setSelfJids,
 });

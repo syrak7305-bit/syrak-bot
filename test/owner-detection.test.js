@@ -208,11 +208,22 @@ test('Fremder Nutzer bekommt keinen Owner-Befehl', async () => {
   }
 });
 
-test('Bot-eigene Nummer gilt nicht automatisch als Owner', () => {
+test('Bot-eigene Nummer gilt automatisch als Owner (OWNER_AUTO_SELF)', () => {
   const env = createHarness();
 
   try {
+    assert.equal(config.isOwnerJid(BOT_JID), true);
+  } finally {
+    env.cleanup();
+  }
+});
+
+test('Mit OWNER_AUTO_SELF=false gilt nur die konfigurierte Nummer', () => {
+  const env = createHarness({ configOverrides: { ownerAutoSelf: false } });
+
+  try {
     assert.equal(config.isOwnerJid(BOT_JID), false);
+    assert.equal(config.isOwnerJid(OWNER_JID), true);
   } finally {
     env.cleanup();
   }
