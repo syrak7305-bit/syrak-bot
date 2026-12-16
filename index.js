@@ -245,9 +245,9 @@ function resolveBotJids(creds) {
   add(creds.me);
   add(creds.meLid);
   add(creds.lid);
-  add(creds.platform);
 
   if (creds.me?.id) add(creds.me.id);
+  if (creds.me?.lid) add(creds.me.lid);
 
   return [...jids].filter(Boolean);
 }
@@ -261,7 +261,9 @@ function refreshBotIdentity(creds) {
   const jids = resolveBotJids(creds || sock?.user || null);
   if (jids.length > 0) {
     handler.setBotJids(jids);
-    logger.debug({ jids }, 'Bot-Identität aktualisiert');
+    // Eigenes Konto als Owner registrieren (OWNER_AUTO_SELF).
+    config.registerSelfJids(jids);
+    logger.debug({ count: jids.length }, 'Bot-Identität aktualisiert');
   }
   return jids;
 }
@@ -339,13 +341,32 @@ async function start() {
       loadAllCommands();
     }
 
-    if (config.ownerNumbers.length === 0 && config.ownerLids.length === 0) {
-      logger.warn(
-        'Keine Owner konfiguriert (OWNER_NUMBERS / OWNER_LIDS). Owner-Befehle bleiben gesperrt.',
-      );
+    const { state, saveCreds } = await useMultiFileAuthState(config.sessionDir);
+
+    // Eigenes Konto sofort als Owner registrieren – noch vor der Verbindung.
+    // Damit sind Owner-Befehle ab der ersten Sekunde möglich.
+    const selfJids = config.registerSelfJids(resolveBotJids(state.creds));
+
+    const explicitOwners =
+      config.ownerNumbers.length + config.ownerLids.length + config.ownerJids.length;
+
+    if (explicitOwners === 0) {
+      if (config.ownerAutoSelf) {
+        logger.info(
+          'Kein OWNER_NUMBERS gesetzt – das eigene WhatsApp-Konto gilt automatisch als Owner ' +
+            '(OWNER_AUTO_SELF=true).',
+        );
+      } else {
+        logger.warn(
+          'Keine Owner konfiguriert (OWNER_NUMBERS / OWNER_JIDS / OWNER_LIDS) und ' +
+            'OWNER_AUTO_SELF=false. Owner-Befehle bleiben gesperrt.',
+        );
+      }
     }
 
-    const { state, saveCreds } = await useMultiFileAuthState(config.sessionDir);
+    if (selfJids.length === 0) {
+      logger.debug('Noch keine eigene JID bekannt – wird nach dem Login nachgezogen.');
+    }
 
     let version;
     try {

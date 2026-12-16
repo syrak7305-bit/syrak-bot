@@ -9,14 +9,16 @@
  *  Konto stammen (z. B. von einem zweiten verknüpften Gerät). Ohne Schutz
  *  würde der Bot auf sich selbst reagieren und Schleifen erzeugen.
  *
- *  Verhalten in SyrakBot 3.0:
+ *  Verhalten in SyrakBot 3.1:
  *
- *    - `key.fromMe` wird standardmäßig **nicht** verarbeitet
- *      (`config.processOwnMessages = false`)
- *    - Vom Bot selbst gesendete Nachrichten werden zusätzlich über ihre
- *      Nachrichten-ID erkannt und ignoriert (`isOwnSentId`)
- *    - Mit `processOwnMessages = true` werden eigene Nachrichten bewusst
- *      verarbeitet – aber nur einmal (keine Schleife)
+ *    - `key.fromMe` wird standardmäßig **verarbeitet**
+ *      (`config.processOwnMessages = true`), weil der Bot auf dem Konto
+ *      seines Besitzers läuft und der Owner vom eigenen Handy aus steuern
+ *      können muss.
+ *    - Vom Bot selbst gesendete Nachrichten werden über ihre Nachrichten-ID
+ *      (`isOwnSentId`) **und** über einen Text-Abgleich (`isOwnTextEcho`)
+ *      erkannt und ignoriert.
+ *    - Mit `processOwnMessages = false` bleibt alles gesperrt.
  */
 
 const test = require('node:test');
@@ -35,13 +37,19 @@ const {
 /*  Standardverhalten                                                         */
 /* -------------------------------------------------------------------------- */
 
-test('processOwnMessages ist standardmäßig deaktiviert', () => {
+test('processOwnMessages ist standardmäßig aktiviert', () => {
   const config = require('../config');
 
-  assert.equal(config.processOwnMessages, false);
+  assert.equal(config.processOwnMessages, true);
 });
 
-test('Eigene Nachricht wird ohne Freigabe ignoriert', async () => {
+test('emitOwnEvents ist standardmäßig aktiviert', () => {
+  const config = require('../config');
+
+  assert.equal(config.emitOwnEvents, true);
+});
+
+test('Eigene Nachricht wird mit Freigabe verarbeitet', async () => {
   const env = createHarness();
 
   try {
@@ -49,13 +57,13 @@ test('Eigene Nachricht wird ohne Freigabe ignoriert', async () => {
       buildMessage({ chatId: USER_JID, sender: USER_JID, text: '!ping', fromMe: true }),
     );
 
-    assert.equal(env.lastSent(), null);
+    assert.match(env.lastSent()?.content?.text || '', /Pong/i);
   } finally {
     env.cleanup();
   }
 });
 
-test('Eigene Gruppennachricht wird ohne Freigabe ignoriert', async () => {
+test('Eigene Gruppennachricht wird mit Freigabe verarbeitet', async () => {
   const env = createHarness();
 
   try {
@@ -63,7 +71,7 @@ test('Eigene Gruppennachricht wird ohne Freigabe ignoriert', async () => {
       buildMessage({ chatId: GROUP_JID, sender: USER_JID, text: '!ping', fromMe: true }),
     );
 
-    assert.equal(env.lastSent(), null);
+    assert.match(env.lastSent()?.content?.text || '', /Pong/i);
   } finally {
     env.cleanup();
   }
@@ -84,28 +92,46 @@ test('Fremde Nachricht wird weiterhin verarbeitet', async () => {
 });
 
 /* -------------------------------------------------------------------------- */
-/*  Bewusste Freigabe                                                         */
+/*  Abschalten                                                                */
 /* -------------------------------------------------------------------------- */
 
-test('Mit Freigabe wird eine eigene Nachricht verarbeitet', async () => {
-  const env = createHarness({ configOverrides: { processOwnMessages: true } });
+test('Ohne Freigabe wird eine eigene Nachricht ignoriert', async () => {
+  const env = createHarness({ configOverrides: { processOwnMessages: false } });
 
   try {
     await env.dispatch(
-      buildMessage({ chatId: OWNER_JID, sender: OWNER_JID, text: '!ping', fromMe: true }),
+      buildMessage({ chatId: USER_JID, sender: USER_JID, text: '!ping', fromMe: true }),
     );
 
-    assert.match(env.lastSent()?.content?.text || '', /Pong/i);
+    assert.equal(env.lastSent(), null);
   } finally {
     env.cleanup();
   }
 });
 
-test('Mit Freigabe wird eine bereits gesendete Nachricht nicht doppelt verarbeitet', async () => {
-  const env = createHarness({ configOverrides: { processOwnMessages: true } });
+test('Ohne Freigabe löst auch eine Bot-Nachricht nichts aus', async () => {
+  const env = createHarness({ configOverrides: { processOwnMessages: false } });
 
   try {
-    // Der Bot sendet selbst eine Nachricht – deren ID wird gemerkt
+    await env.dispatch({
+      key: { remoteJid: USER_JID, fromMe: true, id: 'BOTMSG1', participant: BOT_JID },
+      message: { conversation: '!ping' },
+    });
+
+    assert.equal(env.lastSent(), null);
+  } finally {
+    env.cleanup();
+  }
+});
+
+/* -------------------------------------------------------------------------- */
+/*  Schleifenschutz                                                           */
+/* -------------------------------------------------------------------------- */
+
+test('Bereits gesendete Nachricht wird nicht doppelt verarbeitet', async () => {
+  const env = createHarness();
+
+  try {
     const sent = await env.handler.sendText(USER_JID, 'Hallo von mir');
     const sentId = sent?.key?.id;
 
@@ -137,12 +163,42 @@ test('isOwnSentId erkennt eine selbst gesendete Nachricht', async () => {
   }
 });
 
-/* -------------------------------------------------------------------------- */
-/*  Schleifenschutz                                                           */
-/* -------------------------------------------------------------------------- */
+test('Text-Echo wird erkannt, auch wenn die Nachrichten-ID unbekannt ist', async () => {
+  const env = createHarness();
+
+  try {
+    await env.handler.sendText(USER_JID, 'Antwort des Bots');
+
+    assert.equal(env.handler.isOwnTextEcho(USER_JID, 'Antwort des Bots'), true);
+    assert.equal(env.handler.isOwnTextEcho(USER_JID, 'Etwas anderes'), false);
+    assert.equal(env.handler.isOwnTextEcho(GROUP_JID, 'Antwort des Bots'), false);
+  } finally {
+    env.cleanup();
+  }
+});
+
+test('Unbekannte ID mit identischem Text löst keine zweite Antwort aus', async () => {
+  const env = createHarness();
+
+  try {
+    // Der Bot sendet eine Nachricht; die ID wird gemerkt, der Text ebenfalls.
+    await env.handler.sendText(USER_JID, 'Antwort des Bots');
+    const before = env.socket.sent.length;
+
+    // WhatsApp spiegelt die Nachricht mit einer *anderen* ID zurück.
+    await env.dispatch({
+      key: { remoteJid: USER_JID, fromMe: true, id: 'FREMDE-ID-123', participant: BOT_JID },
+      message: { conversation: 'Antwort des Bots' },
+    });
+
+    assert.equal(env.socket.sent.length, before, 'Der Text-Abgleich hat nicht gegriffen');
+  } finally {
+    env.cleanup();
+  }
+});
 
 test('Bot antwortet nicht auf seine eigene Antwort', async () => {
-  const env = createHarness({ configOverrides: { processOwnMessages: true } });
+  const env = createHarness();
 
   try {
     await env.dispatch(
@@ -171,16 +227,16 @@ test('Bot antwortet nicht auf seine eigene Antwort', async () => {
   }
 });
 
-test('Ohne Freigabe löst auch eine Bot-Nachricht nichts aus', async () => {
-  const env = createHarness();
+test('Eigene Nachricht gilt als Owner-Nachricht', async () => {
+  const env = createHarness({ configOverrides: { ownerNumbers: [], ownerLids: [] } });
 
   try {
-    await env.dispatch({
-      key: { remoteJid: USER_JID, fromMe: true, id: 'BOTMSG1', participant: BOT_JID },
-      message: { conversation: '!ping' },
-    });
+    // fromMe = eigenes Konto = Owner, auch ohne OWNER_NUMBERS
+    await env.dispatch(
+      buildMessage({ chatId: OWNER_JID, sender: OWNER_JID, text: '!server', fromMe: true }),
+    );
 
-    assert.equal(env.lastSent(), null);
+    assert.match(env.lastSent()?.content?.text || '', /Server-Informationen/i);
   } finally {
     env.cleanup();
   }
