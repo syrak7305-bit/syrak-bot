@@ -1,4 +1,4 @@
-# SyrakBot 3.1 🤖
+# SyrakBot 3.2 🤖
 
 Ein modularer, stabiler WhatsApp-Gruppenbot auf Basis von
 [`@whiskeysockets/baileys`](https://github.com/WhiskeySockets/Baileys) – gebaut für den
@@ -11,6 +11,18 @@ Abstürze werden abgefangen, die Session bleibt über Neustarts hinweg erhalten 
 optionaler **KI-Chatmodus** erlaubt natürliche Gespräche, ohne dass der Bot ungefragt
 auf jede Nachricht antwortet.
 
+> **Neu in 3.2:** **48 Befehle** statt 32, **300 automatisierte Tests**.
+> Der entscheidende Fehler ist behoben: `index.js` hat den Socket als erstes
+> Argument an `handler.handleMessage()` übergeben – der Handler bekam dadurch
+> den Socket statt der Nachricht und brach sofort ab. Ergebnis war, dass
+> **keine einzige Nachricht verarbeitet wurde**. Seit 3.2 antwortet der Bot
+> auch auf die **eigenen Nachrichten des Owners** (vom selben Handy aus), in
+> DMs und in Gruppen. Dazu: Begrüßung/Abschied werden jetzt wirklich gesendet
+> (vorher wurde das Event nur zum Cache-Leeren benutzt), Antilink, Verwarnungen
+> (`!warn`/`!warns`/`!unwarn`), Gruppen-Einstellungen (`!settings`), Statistik
+> (`!stats`), ein kuratiertes FAQ ohne KI (`!faq`), Utility (`!hash`, `!b64`,
+> `!password`, `!timestamp`) und Spiele (`!dice`, `!coinflip`, `!8ball`, `!rps`).
+>
 > **Neu in 3.1:** QR-Code wird wieder angezeigt (der `onQr`-Callback war leer –
 > der Bot blieb deshalb stumm bei „warte auf QR-Code“), Session wird bei
 > `loggedOut`/`badSession` **archiviert statt gelöscht**, alte Sockets werden vor
@@ -28,7 +40,7 @@ auf jede Nachricht antwortet.
 
 ## Inhaltsverzeichnis
 
-1. [Was ist neu in 3.0](#was-ist-neu-in-30)
+1. [Was ist neu in 3.2](#was-ist-neu-in-32)
 2. [Features](#features)
 3. [Voraussetzungen](#voraussetzungen)
 4. [Projektstruktur](#projektstruktur)
@@ -45,6 +57,57 @@ auf jede Nachricht antwortet.
 15. [Sicherheit](#sicherheit)
 16. [Troubleshooting](#troubleshooting)
 17. [Lizenz](#lizenz)
+
+---
+
+## Was ist neu in 3.2
+
+3.2 ist die Version, die den Bot zum ersten Mal wirklich benutzbar macht – und
+zwar auch für den Owner selbst.
+
+| Bereich | 3.1 | 3.2 |
+|---|---|---|
+| Befehle | 32 (31 sichtbar, 1 versteckt) | **48** (47 sichtbar, 1 versteckt) |
+| Registry-Einträge inkl. Aliase | 110 | **170+** |
+| Tests | 217 | **300** |
+| Eigene Nachrichten des Owners | wurden ignoriert | **werden verarbeitet** |
+| Begrüßung/Abschied | Event wurde nur zum Cache-Leeren genutzt | **wird gesendet** |
+| Moderation | Kick/Promote/Demote/Tagall | **+ Antilink, Verwarnungen, Nachricht löschen** |
+| Wissen | – | **kuratiertes FAQ ohne KI** |
+| Statistik | – | **`!stats`** |
+
+### Der eigentliche Fehler
+
+In `index.js` stand:
+
+```js
+async function handleMessage(socket, msg) {
+  return handler.handleMessage(socket, msg);   // ← falsch
+}
+```
+
+`lib/handler.js` erwartet aber **nur die Nachricht**. Der Handler bekam also den
+Socket als „Nachricht", fand kein `msg.key` und kehrte sofort zurück. Deshalb
+hat der Bot auf **gar nichts** reagiert – nicht auf Fremde, nicht auf den Owner.
+Genau das ist in 3.2 behoben und durch `test/wiring.test.js` dauerhaft
+abgesichert: Der Test geht durch die echte `index.js`-Verdrahtung, nicht durch
+den Handler direkt.
+
+### Warum der Owner jetzt antworten bekommt
+
+WhatsApp/Baileys liefert die eigenen Nachrichten nur, wenn `emitOwnEvents`
+aktiv ist; sie kommen dann als `type: 'append'` an. Damit das sicher
+funktioniert, sind drei Dinge nötig, die alle in 3.2 geprüft und getestet sind:
+
+1. `EMIT_OWN_EVENTS=true` – sonst sieht der Bot die eigenen Nachrichten nie.
+2. `PROCESS_OWN_MESSAGES=true` – der Handler darf `fromMe` nicht wegfiltern.
+3. `OWNER_AUTO_SELF=true` – das eigene Konto gilt automatisch als Owner, auch
+   wenn sich die LID nach einem Re-Login ändert. Zusätzlich werden LID und
+   Telefonnummer des eigenen Kontos einander zugeordnet.
+
+Ein **Anti-Schleifen-Schutz** verhindert, dass die Antwort des Bots wieder einen
+Befehl auslöst: gesendete Nachrichten-IDs und -Texte werden kurzzeitig
+gemerkt und beim Wiedereintreffen verworfen.
 
 ---
 
@@ -125,11 +188,11 @@ syrak-bot/
 ├── config.js                # zentrale Konfiguration (liest .env, validiert Werte)
 ├── ecosystem.config.js      # PM2-Konfiguration für 24/7-Betrieb
 ├── package.json
-├── .env.example             # Vorlage für alle 54 Umgebungsvariablen
+├── .env.example             # Vorlage für alle 57 Umgebungsvariablen
 ├── DEPLOYMENT.md            # Schritt-für-Schritt-Anleitung für Ubuntu + PM2
 ├── README.md                # Diese Datei
 │
-├── lib/                     # 19 Module – die eigentliche Logik
+├── lib/                     # 23 Module – die eigentliche Logik
 │   ├── env.js               # .env-Lader (ohne dotenv-Abhängigkeit)
 │   ├── logger.js            # pino-Logger mit Redaction
 │   ├── http.js              # fetch-Wrapper mit Timeout/Fehlerbehandlung
@@ -138,6 +201,8 @@ syrak-bot/
 │   ├── format.js            # Bytes, Dauer, Datum, Load, Speicher
 │   ├── math.js              # Rechenparser (ohne eval)
 │   ├── wikipedia.js         # Wikipedia-REST/Action-API
+│   ├── faq.js               # kuratiertes FAQ ohne KI (keine erfundenen Antworten)
+│   ├── moderation.js        # Verwarnungen, Link-Erkennung, Zielauflösung
 │   ├── permissions.js       # Rechteprüfung (Owner/Admin/Group/BotAdmin)
 │   ├── rate-limit.js        # Cooldown + Sliding-Window-Limiter
 │   ├── store.js             # atomare JSON-Persistenz
@@ -145,25 +210,33 @@ syrak-bot/
 │   ├── chat-mode.js         # Trigger-Erkennung + Gesprächsverlauf
 │   ├── reminders.js         # Erinnerungsdienst
 │   ├── instance-lock.js     # PID-Lock gegen Doppelstart
+│   ├── session.js           # Session-Archivierung (nie löschen)
+│   ├── qr.js                # QR-Ausgabe im Terminal
 │   ├── command-loader.js    # Commands laden und validieren
 │   ├── connection-manager.js# Reconnect-Logik mit Backoff
 │   ├── greetings.js         # Begrüßung/Abschied bei Gruppenereignissen
 │   └── handler.js           # zentrale Nachrichtenverarbeitung
 │
-├── commands/                # 32 Befehle, je eine Datei
+├── commands/                # 48 Befehle, je eine Datei
 ├── scripts/
 │   ├── check.js             # Syntaxprüfung aller JS-Dateien
 │   └── dump-commands.js     # Entwicklerhilfe: Befehlsliste ausgeben
 │
-├── test/                    # 12 Test-Suites, 217 Tests
+├── test/                    # 14 Test-Suites, 300 Tests
 │   ├── helpers/harness.js   # Testumgebung mit Fake-Socket
 │   ├── legacy-commands.test.js
 │   ├── new-commands.test.js
+│   ├── new-commands-3.2.test.js
+│   ├── commands-registry.test.js
+│   ├── wiring.test.js       # Regressionstest durch die echte index.js
 │   ├── owner-detection.test.js
+│   ├── owner-config.test.js
 │   ├── permissions.test.js
 │   ├── chat-mode.test.js
 │   ├── error-handling.test.js
 │   ├── reconnect.test.js
+│   ├── qr.test.js
+│   ├── session.test.js
 │   └── own-messages.test.js
 │
 ├── auth_info/               # WhatsApp-Session (NIE committen – in .gitignore)
@@ -442,6 +515,7 @@ muss Admin sein.
 | `!uptime` | `laufzeit` | alle | Wie lange der Bot bereits läuft |
 | `!status` | `zustand` | Admin | Technischer Zustand (Verbindung, Speicher, KI) |
 | `!server` | `system`, `sysinfo` | **Owner** | Systeminformationen des Servers |
+| `!stats` | `statistik`, `zahlen`, `counter` | alle | Nutzungsstatistik (Nachrichten, Befehle, Fehler) |
 
 ### Chat & Text (KI)
 
@@ -464,6 +538,7 @@ muss Admin sein.
 | `!welcome` | `begrüßung`, `willkommen` | Admin + Gruppe | Begrüßungstext verwalten |
 | `!goodbye` | `abschied`, `tschüss` | Admin + Gruppe | Abschiedstext verwalten |
 | `!poll` | `umfrage`, `abstimmung` | Admin + Gruppe | Umfrage mit mehreren Optionen erstellen |
+| `!settings` | `einstellungen`, `optionen`, `config` | Admin + Gruppe | Alle Gruppen-Einstellungen auf einen Blick ändern |
 
 ² Anzeigen darf jeder, Ändern nur Admins/Owner.
 
@@ -475,6 +550,11 @@ muss Admin sein.
 | `!promote` | `admin`, `befördern` | Admin + Gruppe + Bot-Admin | Mitglied zum Admin machen |
 | `!demote` | `unadmin`, `degradieren` | Admin + Gruppe + Bot-Admin | Admin-Rechte entziehen |
 | `!tagall` | `everyone`, `all` | Admin + Gruppe | Alle Mitglieder erwähnen |
+| `!antilink` | `nolinks`, `linkverbot` | Admin + Gruppe | Links von Nicht-Admins automatisch löschen |
+| `!warn` | `verwarnen`, `warnung` | Admin + Gruppe | Mitglied verwarnen (zählt mit) |
+| `!warns` | `verwarnungen`, `warnungen` | Gruppe | Verwarnungen dieser Gruppe anzeigen |
+| `!unwarn` | `entwarnen`, `unwarnung` | Admin + Gruppe | Eine oder alle Verwarnungen zurücknehmen |
+| `!del` | `delete`, `löschen`, `loeschen`, `rm` | Admin + Gruppe + Bot-Admin | Nachricht löschen (nur per Antwort/Zitat) |
 
 ### Tools
 
@@ -487,6 +567,25 @@ muss Admin sein.
 | `!calculate` | `calc`, `rechne` | alle | Mathematischer Ausdruck (ohne `eval`) |
 | `!choose` | `wähle`, `entscheide` | alle | Zufällig aus mehreren Optionen wählen |
 | `!remind` | `erinnere`, `erinnerung` | alle | Erinnerung anlegen |
+| `!hash` | `prüfsumme`, `pruefsumme`, `checksum` | alle | MD5/SHA1/SHA256/SHA512 eines Textes |
+| `!b64` | `base64`, `b64encode`, `b64decode` | alle | Base64 kodieren oder dekodieren |
+| `!password` | `passwort`, `pw`, `genpass` | alle | Sicheres Zufallspasswort erzeugen |
+| `!timestamp` | `ts`, `zeitstempel`, `unixtime` | alle | Unix-Zeit ↔ Datum umrechnen |
+
+### Wissen
+
+| Befehl | Aliase | Rechte | Beschreibung |
+|---|---|---|---|
+| `!faq` | `hilfe-faq`, `wissen`, `frage` | alle | Beantwortet häufige Fragen – ohne KI, ohne Erfindungen |
+
+### Spaß
+
+| Befehl | Aliase | Rechte | Beschreibung |
+|---|---|---|---|
+| `!dice` | `würfel`, `wuerfel`, `roll`, `w20`, `d6` | alle | Würfeln, auch `2d6+1` |
+| `!coinflip` | `münze`, `muenze`, `coin`, `kopfoderzahl` | alle | Münzwurf, optional mit Tipp |
+| `!8ball` | `magic8ball`, `kugel`, `orakel` | alle | Scherzhafte Antwort auf Ja/Nein-Fragen |
+| `!rps` | `scheresteinpapier`, `ssp` | alle | Schere, Stein, Papier gegen den Bot |
 
 ### Intern
 
@@ -680,18 +779,20 @@ Start abzubrechen.
 ## Tests
 
 ```bash
-npm test           # alle 217 Tests
-npm run check      # Syntaxprüfung aller 59 JS-Dateien
-npm run commands   # Befehlsregister ausgeben (32 Befehle)
+npm test           # alle 300 Tests
+npm run check      # Syntaxprüfung aller 77 JS-Dateien
+npm run commands   # Befehlsregister ausgeben (48 Befehle)
 ```
 
 | Suite | Tests | Inhalt |
 |---|---|---|
 | `legacy-commands.test.js` | 22 | Alle 11 Befehle aus 2.0 – unverändertes Verhalten |
-| `new-commands.test.js` | 49 | Alle 21 neuen Befehle inkl. Aliase und Fehlerfälle |
+| `new-commands.test.js` | 49 | Die 21 Befehle aus 3.0 inkl. Aliase und Fehlerfälle |
+| `new-commands-3.2.test.js` | 75 | Alle 16 Befehle aus 3.2: Utility, Spaß, Moderation, Statistik, FAQ |
+| `wiring.test.js` | 8 | **Regressionstest durch die echte `index.js`** – hätte den Owner-Bug gefunden |
 | `owner-detection.test.js` | 17 | Owner-Erkennung, LIDs, Gerätekennungen, `fromMe` |
 | `owner-config.test.js` | 16 | Telefonnummern-Normalisierung, `OWNER_JIDS`, `OWNER_AUTO_SELF`, LID↔Telefonnummer über Gruppen-Metadaten, `.env`-Persistenz, „keine hart codierte Nummer“ |
-| `commands-registry.test.js` | 8 | Alle 32 Befehle laden, Alias-Konflikte, Metadaten, Smoke-Test jedes Befehls |
+| `commands-registry.test.js` | 8 | Alle 48 Befehle laden, Alias-Konflikte, Metadaten, Smoke-Test jedes Befehls |
 | `permissions.test.js` | 19 | Owner/Admin/Group/Bot-Admin-Prüfungen |
 | `chat-mode.test.js` | 22 | Trigger-Regeln, Cooldown, Verlauf, KI-Ausfälle |
 | `error-handling.test.js` | 14 | Fehler in Befehlen, Zeitlimits, kaputte Eingaben |

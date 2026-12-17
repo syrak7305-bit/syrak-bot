@@ -5,7 +5,17 @@
  * !help <befehl> – zeigt Details zu einem Befehl.
  */
 
-const CATEGORY_ORDER = ['Allgemein', 'Info', 'Chat', 'Moderation', 'Gruppe', 'Tools', 'Sonstiges'];
+const CATEGORY_ORDER = [
+  'Allgemein',
+  'Info',
+  'Wissen',
+  'Chat',
+  'Moderation',
+  'Gruppe',
+  'Tools',
+  'Spaß',
+  'Sonstiges',
+];
 
 /**
  * @param {object[]} list

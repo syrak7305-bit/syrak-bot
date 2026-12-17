@@ -1,6 +1,6 @@
 {
   "name": "syrak-bot",
-  "version": "3.1.0",
+  "version": "3.2.0",
   "description": "Modularer, 24/7-tauglicher WhatsApp-Gruppenbot mit optionalem KI-Chatmodus auf Basis von @whiskeysockets/baileys",
   "main": "index.js",
   "type": "commonjs",
@@ -35,6 +35,6 @@
     "@whiskeysockets/baileys": "^7.2.3",
     "pino": "^9.6.0",
     "qrcode-terminal": "^0.12.0",
-    "sharp": "^0.33.5"
+    "sharp": "^0.35.6"
   }
 }

@@ -42,6 +42,7 @@ const { ReminderService } = require('./lib/reminders');
 const { createHandler, IGNORED_CHAT_SUFFIXES } = require('./lib/handler');
 const { createConnectionManager } = require('./lib/connection-manager');
 const { renderQr } = require('./lib/qr');
+const { createGreetingSender } = require('./lib/greetings');
 const { archiveSession } = require('./lib/session');
 const { acquireLock, releaseLock } = require('./lib/instance-lock');
 const { loadCommands, getUniqueCommands } = require('./lib/command-loader');
@@ -72,6 +73,7 @@ let startQueued = false;
 let lockAcquired = false;
 let memoryTimer = null;
 let cleanupTimer = null;
+let statsTimer = null;
 
 /* -------------------------------------------------------------------------- */
 /*  Persistenz / Dienste                                                       */
@@ -203,6 +205,17 @@ handler = createHandler({
   chatHistory,
 });
 
+/**
+ * Verschickt Begrüßung/Abschied, wenn jemand die Gruppe betritt oder verlässt.
+ * Die Texte selbst werden mit `!welcome` / `!goodbye` verwaltet.
+ */
+const greetingSender = createGreetingSender({
+  store,
+  logger,
+  sendText: (chatId, text, options) => handler.sendText(chatId, text, options),
+  getGroupMetadata,
+});
+
 /* -------------------------------------------------------------------------- */
 /*  Verbindung                                                                 */
 /* -------------------------------------------------------------------------- */
@@ -316,23 +329,34 @@ async function handleConnectionUpdate(update) {
 /**
  * Verarbeitet eine einzelne Nachricht.
  *
- * @param {object} socket
+ * WICHTIG (Fix in 3.2): Der Handler erwartet **nur die Nachricht**. Bis 3.1
+ * wurde hier `handler.handleMessage(socket, msg)` aufgerufen – der Handler
+ * bekam dadurch den Socket als „Nachricht“, fand kein `msg.key` und brach
+ * sofort ab. Ergebnis: **keine einzige Nachricht wurde verarbeitet**, weder
+ * von Fremden noch vom Owner. Der Socket-Parameter bleibt in der Signatur,
+ * damit bestehende Aufrufer/Tests nicht brechen, wird aber nicht mehr
+ * durchgereicht.
+ *
+ * @param {object} [_socket] wird ignoriert (Abwärtskompatibilität)
  * @param {object} msg
  * @returns {Promise<void>}
  */
-async function handleMessage(socket, msg) {
-  return handler.handleMessage(socket, msg);
+async function handleMessage(_socket, msg) {
+  return handler.handleMessage(msg);
 }
 
 /**
  * Verarbeitet ein `messages.upsert`-Event.
  *
- * @param {object} socket
- * @param {object} payload
- * @returns {Promise<void>}
+ * Gleicher Fehler wie oben: `handler.handleMessagesUpsert` erwartet das
+ * Payload-Objekt (`{ messages, type }`), nicht den Socket.
+ *
+ * @param {object} [_socket] wird ignoriert (Abwärtskompatibilität)
+ * @param {{messages?: object[], type?: string}} payload
+ * @returns {Promise<number>} Anzahl verarbeiteter Nachrichten
  */
-async function handleMessagesUpsert(socket, payload) {
-  return handler.handleMessagesUpsert(socket, payload);
+async function handleMessagesUpsert(_socket, payload) {
+  return handler.handleMessagesUpsert(payload);
 }
 
 /* -------------------------------------------------------------------------- */
@@ -469,6 +493,10 @@ async function start() {
 
     sock.ev.on('group-participants.update', (update) => {
       invalidateGroupCache(update?.id);
+
+      greetingSender
+        .handleParticipantsUpdate(update)
+        .catch((error) => logger.warn({ err: error }, 'Begrüßung/Abschied fehlgeschlagen'));
     });
 
     sock.ev.on('call', (calls) => {
@@ -511,7 +539,9 @@ async function shutdown(reason = 'signal') {
   try {
     if (cleanupTimer) clearInterval(cleanupTimer);
     if (memoryTimer) clearInterval(memoryTimer);
+    if (statsTimer) clearInterval(statsTimer);
     handler.cleanup();
+    handler.flushStats();
     reminders.stop();
   } catch (error) {
     logger.error({ err: error }, 'Aufräumen fehlgeschlagen');
@@ -575,6 +605,16 @@ function startBackgroundTasks() {
     }
   }, 10 * 60 * 1000);
   cleanupTimer.unref?.();
+
+  // Statistik alle 60 Sekunden sichern (nicht bei jeder Nachricht schreiben).
+  statsTimer = setInterval(() => {
+    try {
+      handler.flushStats();
+    } catch (error) {
+      logger.debug({ err: error }, 'Statistik-Sicherung fehlgeschlagen');
+    }
+  }, 60 * 1000);
+  statsTimer.unref?.();
 }
 
 /* -------------------------------------------------------------------------- */
@@ -689,5 +729,6 @@ module.exports = {
     COMMANDS_DIR,
     acquireLock,
     releaseLock,
+    greetingSender,
   },
 };
