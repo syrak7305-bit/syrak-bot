@@ -1,6 +1,6 @@
-# SyrakBot 3.0 – Installation und 24/7-Betrieb auf Ubuntu
+# SyrakBot 3.2 – Installation und 24/7-Betrieb auf Ubuntu
 
-Diese Anleitung beschreibt Schritt für Schritt, wie SyrakBot 3.0 auf einem
+Diese Anleitung beschreibt Schritt für Schritt, wie SyrakBot 3.2 auf einem
 frischen Ubuntu-Server (22.04 oder 24.04 LTS) dauerhaft läuft.
 
 > **Wichtig zur Ehrlichkeit:** Ein 24/7-Betrieb lässt sich nicht „programmieren“,
@@ -189,11 +189,11 @@ die Session liegt jetzt in `auth_info/` und bleibt erhalten.
 ```bash
 npm run check     # Syntaxprüfung aller Dateien
 npm test          # automatisierte Tests (Mock-Tests, kein echtes WhatsApp)
-npm run commands  # listet alle geladenen Befehle (muss 32 sein)
+npm run commands  # listet alle geladenen Befehle (muss 48 sein)
 ```
 
-Erwartete Ausgabe: `✅ Syntaxprüfung: 57 Dateien in Ordnung.`,
-`# pass 200` und `Gesamt: 32 Befehle`.
+Erwartete Ausgabe: `✅ Syntaxprüfung: 77 Dateien in Ordnung.`,
+`# pass 300` und `Gesamt: 48 Befehle`.
 
 > Die Tests laufen gegen einen Fake-Socket. Sie beweisen die Logik, **nicht**
 > die echte WhatsApp-Verbindung. Den echten Test machst du mit `!ping` und
@@ -388,7 +388,7 @@ sudo nano /etc/systemd/system/syrak-bot.service
 
 ```ini
 [Unit]
-Description=SyrakBot 3.0 WhatsApp Bot
+Description=SyrakBot 3.2 WhatsApp Bot
 After=network-online.target
 Wants=network-online.target
 
@@ -462,6 +462,60 @@ Alternative ohne Kosten: **Ollama** lokal auf demselben Server
 
 > Es wurde **nichts gebucht oder gekauft**. Diese Zahlen dienen nur der
 > Planung.
+
+---
+
+## 10b. Kostenlos betreiben – was im Dezember 2026 wirklich geht
+
+Ein WhatsApp-Bot hat zwei harte Anforderungen, an denen die meisten
+„kostenlosen" Plattformen scheitern:
+
+1. **Dauerhaft laufender Prozess.** Der Bot hält eine WebSocket-Verbindung zu
+   WhatsApp. Schläft der Prozess ein, ist der Bot offline.
+2. **Dauerhaft beschreibbarer Speicher.** Die Session (`auth_info/`) und der
+   Store (`data/state.json`) müssen einen Neustart überleben. Geht der Speicher
+   verloren, ist ein neuer QR-Scan fällig – bei jedem Deploy.
+
+### Was tatsächlich funktioniert
+
+| Option | Kosten | Geeignet? | Bemerkung |
+|---|---|---|---|
+| **Oracle Cloud „Always Free"** | 0 €, unbegrenzt | **Ja, beste Wahl** | ARM Ampere A1: seit Juni 2026 noch **2 OCPU / 12 GB** (vorher 4/24) plus 200 GB Block-Storage. Alternativ 2× AMD-Micro (1/8 OCPU, 1 GB). Dauerhaft laufend, eigener Speicher, eigene IP. |
+| **Google Cloud Free Tier** | 0 €, unbegrenzt | Ja, mit Einschränkung | Eine `e2-micro`-Instanz in `us-west1`/`us-central1`/`us-east1`, 30 GB Standard-Disk. Reicht für den Bot, ist aber weiter weg (Latenz) und das Kontingent ist strikt. |
+| **AWS Free Tier** | 0 € für **12 Monate** | Nur zum Testen | Danach kostenpflichtig. Kein „für immer". |
+| **Eigener Mini-PC / Raspberry Pi** | einmalig ~80–200 €, ~5 € Strom/Monat | Ja | Kein Cloud-Anbieter kann dir die Ressourcen kürzen. Braucht aber Strom und Internet rund um die Uhr. |
+| **Altes Android-Handy mit Termux** | 0 € | Notlösung | Funktioniert erstaunlich gut, aber Akku, Wärme und „Akku-Optimierung" machen es unzuverlässig. |
+| **Chromebook mit PM2** | 0 € | **Nein, nicht 24/7** | Sobald das Gerät zuklappt oder in den Standby geht, ist der Bot offline. Gut zum Entwickeln, nicht für Dauerbetrieb. |
+
+### Was *nicht* funktioniert (und warum)
+
+- **Render (Free Web Service):** schläft nach 15 Minuten ohne eingehenden
+  HTTP-Traffic ein und hat ein flüchtiges Dateisystem. Die WhatsApp-Session
+  wäre nach jedem Neustart weg → neuer QR-Scan. Unbrauchbar.
+- **Koyeb / Railway / Fly.io:** kein echter Gratis-Dauerbetrieb mehr;
+  Railway gibt nur Startguthaben, Fly.io rechnet nach Verbrauch ab.
+- **Heroku:** keine kostenlosen Dynos mehr.
+- **Jede Serverless-/Function-Plattform** (Vercel, Netlify, Cloudflare Workers):
+  kein dauerhaft laufender Prozess, keine persistente WebSocket-Verbindung.
+
+### Empfehlung
+
+1. **Oracle Cloud Always Free** in der Region Frankfurt (eu-frankfurt-1)
+   anlegen, Ubuntu 24.04, ARM-Instanz mit 1 OCPU / 6 GB (das genügt
+   dreifach), dann wie in Abschnitt 2–4 beschrieben einrichten.
+   Wichtig: Bei „Always Free" bleibt ihr im kostenlosen Kontingent, solange
+   ihr die Instanz nicht größer macht. Trotzdem eine **Budget-Warnung auf 1 €**
+   setzen – Oracle zeigt sie im Billing-Bereich an.
+2. Kein Backup vergessen: `auth_info/` und `data/` regelmäßig kopieren
+   (`rsync -a ~/syrak-bot/auth_info ~/backup/`). Bei einem neuen Server kann
+   die Session einfach mitgenommen werden, dann ist kein neuer QR-Scan nötig.
+3. Wenn Oracle irgendwann „Out of host capacity" meldet: andere Availability
+   Domain oder andere Region probieren, oder eine AMD-Micro-Instanz nehmen
+   (1 GB RAM reicht für den Bot, ist nur langsamer).
+
+> Auch hier gilt: Es wurde **nichts gebucht**. Die Angaben sind recherchiert
+> (Stand 17.12.2026) und können sich ändern – vor dem Anlegen der Instanz
+> immer die aktuellen Bedingungen des Anbieters prüfen.
 
 ---
 

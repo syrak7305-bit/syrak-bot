@@ -77,12 +77,18 @@ test('Alle Befehlsdateien laden ohne Fehler', () => {
   assert.ok(registry.size > 0);
 });
 
-test('Es gibt genau 32 Befehle', () => {
+test('Jede Befehlsdatei wird geladen (Datei- und Registry-Anzahl stimmen überein)', () => {
   const registry = loadCommands(COMMANDS_DIR, { logger: null });
   const unique = new Set(registry.values());
 
-  assert.equal(commandFiles.length, 32, 'Das Verzeichnis enthält nicht 32 Befehlsdateien');
-  assert.equal(unique.size, 32, `Es wurden ${unique.size} statt 32 Befehle geladen`);
+  // Bewusst keine feste Zahl: Neue Befehle sollen diesen Test nicht brechen.
+  // Wichtig ist, dass *jede* Datei genau einen Befehl ergibt.
+  assert.equal(
+    unique.size,
+    commandFiles.length,
+    `${commandFiles.length} Dateien, aber ${unique.size} geladene Befehle`,
+  );
+  assert.ok(unique.size >= 48, `Es wurden nur ${unique.size} Befehle geladen`);
 });
 
 test('Kein Alias ist doppelt vergeben', () => {

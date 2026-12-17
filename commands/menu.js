@@ -10,14 +10,26 @@
 const CATEGORY_ICONS = {
   Allgemein: '🏠',
   Info: 'ℹ️',
+  Wissen: '📚',
   Chat: '💬',
   Moderation: '🛡️',
   Gruppe: '👥',
   Tools: '🧰',
+  'Spaß': '🎲',
   Sonstiges: '📦',
 };
 
-const CATEGORY_ORDER = ['Allgemein', 'Info', 'Chat', 'Moderation', 'Gruppe', 'Tools', 'Sonstiges'];
+const CATEGORY_ORDER = [
+  'Allgemein',
+  'Info',
+  'Wissen',
+  'Chat',
+  'Moderation',
+  'Gruppe',
+  'Tools',
+  'Spaß',
+  'Sonstiges',
+];
 
 module.exports = {
   name: 'menu',

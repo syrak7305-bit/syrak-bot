@@ -82,7 +82,7 @@ const config = {
   /* ------------------------------------------------------------------ */
 
   /** Version – wird in !about / !status angezeigt */
-  version: '3.1.0',
+  version: '3.2.0',
 
   /** Anzeigename des Bots */
   botName: (process.env.BOT_NAME || 'SyrakBot').trim(),

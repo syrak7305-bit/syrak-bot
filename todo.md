@@ -1,70 +1,78 @@
-# SyrakBot 3.0 – Arbeitsplan
+# SyrakBot 3.2 – Arbeitsplan (Übernahme durch neuen Agenten)
 
-## 1. Analyse & Bestandsaufnahme
-- [x] Repository und Branch `main` geprüft
-- [x] Alle 11 bestehenden Befehle erfasst und dokumentiert
-- [x] Fehlerbild in `index.js` (Monolith) notiert
-- [x] Separaten Branch `feature/syrakbot-3.0` angelegt
+## 0. Bestandsaufnahme (erledigt)
+- [x] Repository geklont, Branch `main` (Commit ce7cdd3), Git-Status sauber
+- [x] 32 Befehle / 110 Registry-Einträge bestätigt
+- [x] 217 Tests laufen grün (`npm test`)
+- [x] Angefangene Arbeiten geprüft: `dice.js`, `hash`, `b64`, `password`, `timestamp`, FAQ existieren **nicht**
+- [x] Baileys 7.2.3 Quellcode zu `fromMe` / `emitOwnEvents` analysiert
 
-## 2. Architektur & Module
-- [x] `lib/` mit 19 Modulen angelegt (env, logger, http, message, helpers, format, math, wikipedia, permissions, rate-limit, store, ai, chat-mode, reminders, instance-lock, command-loader, connection-manager, greetings, handler)
-- [x] `config.js` auf alle 3.0-Variablen erweitert, inkl. `stripDevice()` für JID-Vergleich
-- [x] `index.js` auf Module umgestellt
-- [x] Instanz-Lock (PID) gegen Doppelstart
-- [x] Atomare JSON-Persistenz
+## 1. Kritischer Fehler: Nachrichten werden nie verarbeitet (erledigt)
+- [x] `index.js`: `handler.handleMessage(socket, msg)` → falsches Argument
+- [x] `index.js`: `handler.handleMessagesUpsert(socket, payload)` → falsches Argument
+- [x] Regressionstest, der die Verdrahtung aus `index.js` prüft (`test/wiring.test.js`)
 
-## 3. Bestehende Befehle schützen
-- [x] Alle 11 Befehle aus 2.0 erhalten (nichts gelöscht)
-- [x] `help.js`, `info.js`, `weather.js`, `wiki.js` auf Module umgestellt
-- [x] Keine Rechteverschärfung ohne dokumentierten Grund
+## 2. Owner-eigene Nachrichten (erledigt)
+- [x] Eigenes Nachrichtenverhalten end-to-end simulieren (DM + Gruppe, fromMe)
+- [x] LID/PN-Zuordnung und `OWNER_AUTO_SELF` verifizieren
+- [x] Anti-Schleifen-Schutz verifizieren (eigene Bot-Antwort löst keinen Befehl aus)
+- [x] Diagnose-Logging für übersprungene eigene Nachrichten
 
-## 4. Neue Befehle (21)
-- [x] Allgemein: `menu`, `about`, `support`
-- [x] Info: `uptime`, `status`, `server`
-- [x] Chat: `chat`, `translate`, `summarize`, `write`
-- [x] Gruppe: `groupinfo`, `admins`, `rules`, `welcome`, `goodbye`, `poll`
-- [x] Tools: `calculate`, `define`, `remind`, `choose`
-- [x] Intern: `reload`
+## 3. Begrüßung/Abschied tatsächlich senden (erledigt)
+- [x] `group-participants.update` in `index.js` auswerten
+- [x] `lib/greetings.js`: Sender für join/leave ergänzen
+- [x] Tests
 
-## 5. Rechte- und Fehlerbehandlung
-- [x] Rechte pro Befehl deklarativ (`ownerOnly`, `adminOnly`, `groupOnly`, `botAdminOnly`)
-- [x] Zentrale Prüfung in `lib/permissions.js`
-- [x] Gruppenbefehle funktionieren nicht in DMs
-- [x] Zeitlimit pro Befehl, Fehler bricht Bot nicht ab
-- [x] Aliase und hilfreiche Antwort bei unbekanntem Befehl
+## 4. Utility-Befehle fertigstellen (erledigt)
+- [x] `hash`, `b64`, `password`, `timestamp`
 
-## 6. Owner-Erkennung
-- [x] `getSender`, `getSenderCandidates`, `isOwner`, `OWNER_NUMBERS`, `key.fromMe`, `emitOwnEvents` geprüft
-- [x] Eigene Nachrichten bewusst behandelt (keine Schleifen)
-- [x] Gerätekennungen im JID-Vergleich berücksichtigt
+## 5. Entertainment (erledigt)
+- [x] `dice`, `coinflip`, `8ball`, `rps`
 
-## 7. Chat-Modus & KI
-- [x] Optional, deutsch, kurze Antworten
-- [x] Reagiert nur bei Ansprache (DM, Erwähnung, Antwort, Name)
-- [x] Pro Chat ein-/ausschaltbar, Cooldown, Stundenlimit
-- [x] Austauschbarer Anbieter (OpenAI, Ollama, custom)
-- [x] API-Schlüssel nur über Umgebungsvariablen
+## 6. FAQ- und Wissenssystem (erledigt)
+- [x] `lib/faq.js` (kuratierte Themen, Keyword-Matching, keine Erfindungen)
+- [x] `!faq` (list/thema/suche)
+- [x] Unbekannte Frage → Themenvorschlag statt Halluzination
 
-## 8. Tests
-- [x] `legacy-commands` (22)
-- [x] `new-commands` (49)
-- [x] `owner-detection` (16)
-- [x] `permissions` (19)
-- [x] `chat-mode` (22)
-- [x] `error-handling` (14)
-- [x] `reconnect` (20, Simulationen)
-- [x] `own-messages` (9)
-- [x] Gesamt: 171 Tests grün, Syntaxprüfung 55 Dateien ok
+## 7. Gruppenverwaltung / Moderation (erledigt)
+- [x] `settings` (pro Gruppe), `antilink`, `warn`/`warns`/`unwarn`, `del`
+- [x] Handler-Hooks für Antilink + Warnungen
+- [x] Bugfix: `delete` im `updateChat`-Patch wirkte nicht (mergeDeep) → Warnungen werden auf 0 gesetzt
 
-## 9. Dokumentation
-- [x] `README.md` für 3.0 neu geschrieben
-- [x] `.env.example` mit 54 Variablen
-- [x] `DEPLOYMENT.md` (Ubuntu, PM2, Kosten)
-- [x] `ABSCHLUSSBERICHT.md`
-- [x] `ecosystem.config.js` geprüft
+## 8. Info / Statistik (erledigt)
+- [x] `stats` (Befehlszähler, Nachrichten, Gruppen)
 
-## 10. Git & Abschluss
-- [x] Fortschritt in `feature/syrakbot-3.0` gesichert
-- [x] Branch gepusht
-- [x] PR vorbereitet (nicht gemerged)
-- [x] Abschlussbericht erstellt
+## 9. Tests & Prüfung (erledigt)
+- [x] Neue Tests für alle neuen Befehle (`test/new-commands-3.2.test.js`)
+- [x] `npm test` → 300/300 grün
+- [x] `npm run check` → 77 Dateien OK
+- [x] `npm run commands` → 48 Befehle
+
+## 10. Stabilität & Sicherheit
+- [x] Handler/Connection/Store/Timer-Review, Fixes
+      (connection-manager: Backoff+Jitter, 401/500/440/515, ein Reconnect-Timer;
+       index.js: Socket-Listener vor Neustart abräumen, Start-Guard, Timer mit
+       `unref`, Shutdown-Reihenfolge; store.js: atomares Schreiben + Quarantäne
+       für kaputte Dateien; logger.js: Redaction; reminders.js: MAX_TIMEOUT-
+       Stückelung; handler.js: DM-Telefonnummer nicht mehr im Fehler-Log)
+- [x] Keine Secrets, keine echten Nummern, `.env`/`auth_info` ignoriert
+      (`.gitignore` geprüft, `git status` enthält keine Session-/Env-Dateien)
+
+## 11. 24/7-Betrieb
+- [x] `ecosystem.config.js` härten, DEPLOYMENT.md + kostenlose Hosting-Optionen
+      (fork/1 Instanz, 600M-Restart, `--max-old-space-size=512`, Backoff,
+       kill_timeout 15s; DEPLOYMENT.md Abschnitt 10b mit Oracle/GCP/AWS/Pi/Termux
+       und expliziter Liste der untauglichen Anbieter)
+
+## 12. Abschluss
+- [x] Version 3.2.0, CHANGELOG, README, Übergabebericht
+      (config.js + package.json = 3.2.0, CHANGELOG-3.2.md, UEBERGABE-3.2.md,
+       README-Struktur auf 23 lib-Module / 48 Befehle / 14 Suiten / 300 Tests)
+- [x] Branch pushen, PR erstellen, Bericht liefern
+      (Branch `feature/syrakbot-3.2`)
+
+## Verifikation (letzter Lauf)
+- `npm test` → 300 Tests, 300 pass, 0 fail
+- `npm run check` → 77 Dateien in Ordnung
+- `npm run commands` → 48 Befehle (47 sichtbar, 1 versteckt)
+- `npm audit` → 0 vulnerabilities
