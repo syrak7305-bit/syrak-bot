@@ -1,6 +1,6 @@
-# SyrakBot 3.2 – Installation und 24/7-Betrieb auf Ubuntu
+# SyrakBot 3.3 – Installation und 24/7-Betrieb auf Ubuntu
 
-Diese Anleitung beschreibt Schritt für Schritt, wie SyrakBot 3.2 auf einem
+Diese Anleitung beschreibt Schritt für Schritt, wie SyrakBot 3.3 auf einem
 frischen Ubuntu-Server (22.04 oder 24.04 LTS) dauerhaft läuft.
 
 > **Wichtig zur Ehrlichkeit:** Ein 24/7-Betrieb lässt sich nicht „programmieren“,
@@ -517,6 +517,100 @@ Ein WhatsApp-Bot hat zwei harte Anforderungen, an denen die meisten
 > (Stand 17.12.2026) und können sich ändern – vor dem Anlegen der Instanz
 > immer die aktuellen Bedingungen des Anbieters prüfen.
 
+### 10c. Oracle Always Free – Schritt für Schritt
+
+Das ist der einzige Weg, der wirklich dauerhaft 0 € kostet und einen
+durchlaufenden Prozess mit eigenem Speicher erlaubt. Reihenfolge:
+
+**1. Konto anlegen** – <https://www.oracle.com/cloud/free/>
+
+Oracle verlangt bei der Registrierung:
+
+- eine E-Mail-Adresse (Bestätigungslink)
+- eine **Telefonnummer zur Verifizierung** (SMS oder Anruf)
+- eine **Kreditkarte oder ein PayPal-Konto zur Identitätsprüfung**
+
+Das ist eine reine Verifizierung, keine Zahlung. Solange du ausschließlich
+Always-Free-Ressourcen anlegst, entstehen keine Kosten. Trotzdem: **Budget
+unter „Billing & Cost Management → Budgets" auf 1 € setzen** und die
+Warnung an deine E-Mail-Adresse aktivieren. Damit merkst du sofort, falls
+doch etwas kostenpflichtig wäre.
+
+**2. Instanz anlegen** – „Compute → Instances → Create Instance"
+
+- Image: **Ubuntu 24.04** (Always Free eligible)
+- Shape: **VM.Standard.A1.Flex**, 1 OCPU / 6 GB reichen dreifach
+  (das Kontingent liegt bei insgesamt 2 OCPU / 12 GB)
+- Boot-Volume: 50 GB (Standard)
+- SSH-Key hinterlegen (öffentlicher Schlüssel) – Passwort-Login ist bei
+  Oracle standardmäßig aus
+
+**3. Ports** – der Bot öffnet **keine** eingehenden Ports. In der
+Security List bleibt nur SSH (22) offen. Das ist so gewollt.
+
+**4. Einrichten** – exakt wie in Abschnitt 2 bis 4 dieser Anleitung:
+
+```bash
+ssh ubuntu@<öffentliche-ip>
+sudo apt update && sudo apt upgrade -y
+sudo apt install -y curl git
+curl -fsSL https://deb.nodesource.com/setup_22.x | sudo -E bash -
+sudo apt install -y nodejs
+git clone https://github.com/syrak7305-bit/syrak-bot.git
+cd syrak-bot
+npm ci --omit=dev
+cp .env.example .env && chmod 600 .env
+nano .env            # OWNER_AUTO_SELF=true genügt
+node index.js        # QR-Code scannen
+```
+
+Danach PM2 wie in Abschnitt 4, inklusive `pm2 startup` und `pm2 save`.
+
+**5. Neustart-Test** – der einzige echte Beweis für „läuft von allein wieder":
+
+```bash
+sudo reboot
+# 60 Sekunden warten, dann neu einloggen:
+pm2 status                 # muss "online" zeigen
+pm2 logs syrak-bot --lines 30
+```
+
+**6. Level-Daten prüfen** – nach dem Neustart im Chat `!rank` senden.
+Stehen XP und Level unverändert da, hat die Persistenz funktioniert
+(`data/state.json` liegt auf dem Boot-Volume, nicht im Arbeitsspeicher).
+
+### Die eine Falle bei Oracle: „Idle Reclamation"
+
+Oracle darf ungenutzte Always-Free-Instanzen **zurückholen**. Als „idle"
+gilt eine Instanz, wenn über **7 Tage** hinweg alle drei Punkte zutreffen:
+
+- CPU-Auslastung im 95. Perzentil unter 20 %
+- Netzwerkauslastung unter 20 %
+- Speicherauslastung unter 20 % (gilt nur für A1-Shapes)
+
+Ein WhatsApp-Bot ist genau so ein Fall: Er wartet die meiste Zeit auf
+Nachrichten. Auf einer 12-GB-Instanz liegt die Speicherauslastung bei
+etwa 1–2 %, die CPU im Promillebereich.
+
+**Drei ehrliche Gegenmaßnahmen:**
+
+1. **Kleinere Instanz wählen.** Bei 1 OCPU / 6 GB ist die prozentuale
+   Auslastung höher. Bei der AMD-Micro-Shape (1 GB) entfällt das
+   Speicher-Kriterium ganz, weil es nur für A1 gilt.
+2. **Regelmäßige Last erzeugen.** Ein kleiner Cronjob, der alle paar
+   Minuten etwas rechnet, hebt die CPU-Auslastung. Das ist ein legitimer
+   Workaround, kein Betrug – aber es bleibt ein Workaround.
+3. **Auf „Pay as you go" upgraden.** Dann greift die Idle-Reclamation
+   nicht mehr, und Always-Free-Ressourcen bleiben weiterhin kostenlos.
+   Das ist der einzige Weg, der die Falle wirklich beseitigt – kostet
+   aber eine Kreditkarte und die Disziplin, nichts Kostenpflichtiges
+   anzulegen.
+
+**Fazit, ehrlich formuliert:** Oracle Always Free ist die beste verfügbare
+kostenlose Option, aber sie ist nicht mit einer Garantie verbunden. Wenn
+dir „läuft garantiert immer" wichtiger ist als „kostet garantiert nichts",
+ist ein Raspberry Pi zu Hause oder ein 3-€-VPS die verlässlichere Wahl.
+
 ---
 
 ## 11. Checkliste für echten 24/7-Betrieb
@@ -532,3 +626,7 @@ Diese Punkte solltest du auf deinem Server selbst durchspielen – nur so ist
 - [ ] `free -h` zeigt stabilen Speicherverbrauch
 - [ ] `logs/error.log` enthält keine unbehandelten Ausnahmen
 - [ ] Nach `pm2 restart syrak-bot` ist kein erneuter QR-Scan nötig
+- [ ] `!rank` zeigt nach dem Neustart dieselben XP wie vorher (Level-Persistenz)
+- [ ] `!top` listet nach dem Neustart weiterhin alle Mitglieder
+- [ ] `data/state.json` existiert und ist nicht leer (`ls -l data/`)
+- [ ] `auth_info/` und `data/` liegen auf dem Boot-Volume, nicht in `/tmp`

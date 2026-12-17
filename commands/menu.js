@@ -16,6 +16,7 @@ const CATEGORY_ICONS = {
   Gruppe: '👥',
   Tools: '🧰',
   'Spaß': '🎲',
+  Level: '🏆',
   Sonstiges: '📦',
 };
 
@@ -28,7 +29,7 @@ const CATEGORY_ORDER = [
   'Gruppe',
   'Tools',
   'Spaß',
-  'Sonstiges',
+  'Level',
 ];
 
 module.exports = {

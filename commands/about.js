@@ -1,36 +1,35 @@
 'use strict';
 
 /**
- * !about – kurze Vorstellung des Bots.
+ * !about – ausführliche Vorstellung des Bots.
+ *
+ * Der Text selbst liegt in `lib/personality.js` (`aboutText`). Hier werden nur
+ * die dynamischen Werte eingesammelt: Versionsnummer, Befehlsanzahl, Laufzeit.
+ * So bleibt der Charakter an einer Stelle pflegbar und die Zahlen kommen
+ * trotzdem aus dem laufenden System.
  */
+
+const { formatUptime } = require('../lib/helpers');
 
 module.exports = {
   name: 'about',
   aliases: ['über', 'ueber'],
-  description: 'Stellt den Bot kurz vor.',
+  description: 'Stellt den Bot, seine Entwicklung und seinen Entwickler vor.',
   usage: '!about',
   category: 'Allgemein',
+  cooldownMs: 3000,
 
   async execute(ctx) {
-    const { config, prefix, reply } = ctx;
+    const { config, prefix, reply, commands, personality } = ctx;
 
-    const lines = [
-      `🤖 *${config.botName}* ${config.version}`,
-      '',
-      'Ein modularer WhatsApp-Gruppenbot auf Basis von Baileys.',
-      '',
-      '*Was er kann:*',
-      '• Gruppen moderieren (kick, promote, demote, tagall)',
-      '• Informationen liefern (wetter, wiki, define, calculate)',
-      '• Texte verarbeiten (translate, summarize, write)',
-      '• Optionaler KI-Chatmodus',
-      '• Erinnerungen, Umfragen, Regeln und Begrüßungen',
-      '',
-      `*Befehle:* ${prefix}menu`,
-      `*Hilfe:* ${prefix}help`,
-      config.repoUrl ? `*Quellcode:* ${config.repoUrl}` : null,
-    ].filter(Boolean);
+    const commandCount = new Set([...commands.values()].map((command) => command.name)).size;
+    const uptime = formatUptime(process.uptime() * 1000);
 
-    await reply(lines.join('\n'));
+    const text =
+      typeof personality?.aboutText === 'function'
+        ? personality.aboutText({ config, prefix, commandCount, uptime })
+        : `🤖 *${config.botName}* ${config.version}\n\nEin modularer WhatsApp-Bot auf Basis von Baileys.\n\n*Befehle:* ${commandCount}\n*Hilfe:* ${prefix}help`;
+
+    await reply(text);
   },
 };
