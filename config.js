@@ -82,7 +82,7 @@ const config = {
   /* ------------------------------------------------------------------ */
 
   /** Version – wird in !about / !status angezeigt */
-  version: '3.2.0',
+  version: '3.3.0',
 
   /** Anzeigename des Bots */
   botName: (process.env.BOT_NAME || 'SyrakBot').trim(),
@@ -166,6 +166,40 @@ const config = {
 
   /** Maximale Laufzeit eines einzelnen Befehls (ms) */
   commandTimeoutMs: toNumber(process.env.COMMAND_TIMEOUT_MS, 30000, 1000),
+
+  /* ------------------------------------------------------------------ */
+  /*  Level- und Ranking-System                                          */
+  /* ------------------------------------------------------------------ */
+
+  /** Level-System aktiv? */
+  xpEnabled: toBool(process.env.XP_ENABLED, true),
+
+  /** Grund-XP pro Nachricht (vor Bonus) */
+  xpPerMessage: toNumber(process.env.XP_PER_MESSAGE, 10, 1),
+
+  /**
+   * Mindestabstand zwischen zwei XP-Vergaben pro Nutzer und Chat (ms).
+   * Verhindert, dass jemand in einer Minute ein ganzes Level farmt.
+   */
+  xpCooldownMs: toNumber(process.env.XP_COOLDOWN_MS, 20000, 0),
+
+  /** Nachrichten k\u00fcrzer als das bekommen kein XP (z. B. "ok", "lol") */
+  xpMinLength: toNumber(process.env.XP_MIN_LENGTH, 4, 1),
+
+  /** Obergrenze pro Nutzer und Chat innerhalb einer Stunde */
+  xpHourlyCap: toNumber(process.env.XP_HOURLY_CAP, 600, 0),
+
+  /** Maximale XP f\u00fcr eine einzelne Nachricht (Deckel f\u00fcr Langtexte) */
+  xpMaxPerMessage: toNumber(process.env.XP_MAX_PER_MESSAGE, 25, 1),
+
+  /** Level-Up automatisch in den Chat schreiben */
+  xpAnnounceLevelUp: toBool(process.env.XP_ANNOUNCE_LEVEL_UP, true),
+
+  /** Bonus-XP f\u00fcr !daily */
+  xpDailyBonus: toNumber(process.env.XP_DAILY_BONUS, 150, 0),
+
+  /** Wie viele Eintr\u00e4ge !top standardm\u00e4\u00dfig zeigt */
+  xpTopLimit: toNumber(process.env.XP_TOP_LIMIT, 10, 1),
 
   /* ------------------------------------------------------------------ */
   /*  Verbindung / Session                                               */
@@ -599,6 +633,69 @@ function isOwnerJid(jid) {
 }
 
 /**
+ * Alle Telefonnummern, die als Owner gelten \u2013 inklusive des eigenen Kontos.
+ *
+ * `OWNER_NUMBERS` ist nur eine von mehreren Quellen. Wer `OWNER_AUTO_SELF`
+ * aktiv hat (Standard), ist Owner, ohne dass irgendwo eine Nummer steht.
+ * Fr\u00fchere Versionen haben f\u00fcr `!owner` und `!info` ausschlie\u00dflich
+ * `config.ownerNumbers` betrachtet und deshalb behauptet, es sei kein Owner
+ * eingerichtet \u2013 obwohl `isOwnerJid()` l\u00e4ngst `true` lieferte.
+ *
+ * @returns {string[]} normalisierte Nummern (ohne Duplikate)
+ */
+function getOwnerNumbers() {
+  const numbers = new Set();
+
+  const add = (value) => {
+    const normalized = normalizePhone(value);
+    if (normalized) numbers.add(normalized);
+  };
+
+  for (const number of config.ownerNumbers) add(number);
+
+  // Eigenes Konto: nur Telefon-JIDs ergeben eine Nummer. Eine LID ist keine
+  // Telefonnummer und darf nicht als solche ausgegeben werden.
+  if (config.ownerAutoSelf) {
+    for (const jid of selfJids) {
+      if (isPhoneJid(jid)) add(jid);
+    }
+  }
+
+  for (const jid of config.ownerJids) {
+    if (isPhoneJid(jid)) add(jid);
+  }
+
+  return [...numbers];
+}
+
+/**
+ * Beschreibt den Owner so, wie er tats\u00e4chlich konfiguriert ist.
+ *
+ * @returns {{configured: boolean, numbers: string[], selfJids: string[], jids: string[], lids: string[], source: string}}
+ */
+function getOwnerSummary() {
+  const numbers = getOwnerNumbers();
+  const self = [...selfJids];
+  const jids = [...config.ownerJids];
+  const lids = [...config.ownerLids];
+
+  let source = 'keine';
+  if (config.ownerNumbers.length > 0) source = 'OWNER_NUMBERS';
+  else if (config.ownerAutoSelf && self.length > 0) source = 'OWNER_AUTO_SELF';
+  else if (jids.length > 0) source = 'OWNER_JIDS';
+  else if (lids.length > 0) source = 'OWNER_LIDS';
+
+  return {
+    configured: numbers.length > 0 || self.length > 0 || jids.length > 0 || lids.length > 0,
+    numbers,
+    selfJids: self,
+    jids,
+    lids,
+    source,
+  };
+}
+
+/**
  * Ist eine KI konfiguriert?
  *
  * @returns {boolean}
@@ -628,4 +725,6 @@ module.exports = Object.assign(config, {
   registerSelfJids,
   getSelfJids,
   setSelfJids,
+  getOwnerNumbers,
+  getOwnerSummary,
 });

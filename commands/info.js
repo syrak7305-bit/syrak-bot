@@ -23,6 +23,32 @@ module.exports = {
     const memory = process.memoryUsage();
     const uniqueCommands = [...new Set(commands.values())].filter((command) => !command.hidden).length;
 
+    // Owner-Angabe: `config.ownerNumbers` allein ist falsch, weil bei
+    // OWNER_AUTO_SELF das eigene Konto der Owner ist, ohne dass eine Nummer
+    // eingetragen wurde. `getOwnerSummary()` kennt alle Quellen.
+    const ownerSummary =
+      typeof config.getOwnerSummary === 'function'
+        ? config.getOwnerSummary()
+        : {
+            configured: config.ownerNumbers.length > 0,
+            numbers: config.ownerNumbers,
+            selfJids: [],
+            jids: [],
+            lids: [],
+            source: 'OWNER_NUMBERS',
+          };
+
+    let ownerLine;
+    if (!ownerSummary.configured) {
+      ownerLine = 'nicht eingerichtet';
+    } else if (ownerSummary.numbers.length > 0) {
+      ownerLine = `${ownerSummary.numbers.length} Nummer${
+        ownerSummary.numbers.length === 1 ? '' : 'n'
+      } (${ownerSummary.source})`;
+    } else {
+      ownerLine = `eigenes Konto (${ownerSummary.source})`;
+    }
+
     const lines = [
       `🤖 *${config.botName}*`,
       `_${pkg.description || 'WhatsApp-Gruppenbot'}._`,
@@ -40,11 +66,7 @@ module.exports = {
       '*── Bot ──*',
       `• Präfix: ${config.prefix}`,
       `• Commands: ${uniqueCommands}`,
-      `• Owner: ${
-        config.ownerNumbers.length > 0
-          ? `${config.ownerNumbers.length} konfiguriert`
-          : 'nicht konfiguriert'
-      }`,
+      `• Owner: ${ownerLine}`,
       `• Gruppen-Whitelist: ${
         config.allowedGroups.length === 0 ? 'alle Gruppen' : `${config.allowedGroups.length} Gruppen`
       }`,

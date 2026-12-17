@@ -2,56 +2,108 @@
 
 /**
  * !owner – schickt die Kontaktkarte(n) des Bot-Owners.
+ *
+ * Wichtig: `OWNER_NUMBERS` ist nur eine von mehreren Quellen. Bei
+ * `OWNER_AUTO_SELF` (Standard) ist das eigene Konto der Owner, ohne dass
+ * irgendwo eine Nummer eingetragen ist. Die alte Version hat ausschließlich
+ * `config.ownerNumbers` geprüft und deshalb behauptet, es sei kein Owner
+ * eingerichtet – obwohl der Absender selbst als Owner erkannt wurde.
  */
 
 module.exports = {
   name: 'owner',
   aliases: ['creator', 'besitzer', 'inhaber', 'ownerinfo'],
-  description: 'Zeigt die Kontaktkarte des Bot-Owners.',
+  description: 'Zeigt den Bot-Owner und seine Kontaktkarte.',
   usage: '!owner',
   category: 'Info',
 
   async execute(ctx) {
-    const { config, helpers, reply, send } = ctx;
+    const { config, helpers, reply, send, prefix } = ctx;
 
-    if (!Array.isArray(config.ownerNumbers) || config.ownerNumbers.length === 0) {
-      const selfJids = typeof config.getSelfJids === 'function' ? config.getSelfJids() : [];
+    const summary =
+      typeof config.getOwnerSummary === 'function'
+        ? config.getOwnerSummary()
+        : {
+            configured: Array.isArray(config.ownerNumbers) && config.ownerNumbers.length > 0,
+            numbers: Array.isArray(config.ownerNumbers) ? config.ownerNumbers : [],
+            selfJids: [],
+            jids: [],
+            lids: [],
+            source: 'OWNER_NUMBERS',
+          };
 
+    // ---- Kein Owner erkennbar -------------------------------------------
+    if (!summary.configured) {
       await reply(
-        'ℹ️ Es ist keine Owner-Nummer hinterlegt.\n\n' +
-          (selfJids.length > 0
-            ? 'Dieses Konto ist der Owner (OWNER_AUTO_SELF). Eine Kontaktkarte gibt es nur, ' +
-              'wenn zusätzlich eine Nummer konfiguriert ist.'
-            : 'Trage die Nummer lokal ein – sie gehört nicht ins Repository:\n' +
-              '`npm run setup:owner -- +4915112345678`'),
+        '🤷 Ich habe keinen Owner. Das ist … ungewöhnlich.\n\n' +
+          'Trage eine Nummer lokal in die `.env` ein – sie gehört nicht ins Repository:\n' +
+          '`OWNER_NUMBERS=+4915112345678`\n\n' +
+          'Oder setze `OWNER_AUTO_SELF=true`, dann ist das Konto, auf dem ich laufe, ' +
+          'automatisch der Owner.',
       );
       return;
     }
 
-    const contacts = config.ownerNumbers.map((number, index) => {
-      const digits = helpers.digitsOnly(number);
-      const displayName =
-        config.ownerNumbers.length > 1
-          ? `${config.ownerDisplayName} ${index + 1}`
-          : config.ownerDisplayName;
+    // ---- Owner mit Telefonnummer → echte Kontaktkarte(n) -----------------
+    if (summary.numbers.length > 0) {
+      const contacts = summary.numbers.map((number, index) => {
+        const digits = helpers.digitsOnly(number);
+        const displayName =
+          summary.numbers.length > 1
+            ? `${config.ownerDisplayName} ${index + 1}`
+            : config.ownerDisplayName;
 
-      const vcard = [
-        'BEGIN:VCARD',
-        'VERSION:3.0',
-        `FN:${displayName}`,
-        `ORG:${config.botName}`,
-        `TEL;type=CELL;type=VOICE;waid=${digits}:+${digits}`,
-        'END:VCARD',
-      ].join('\n');
+        const vcard = [
+          'BEGIN:VCARD',
+          'VERSION:3.0',
+          `FN:${displayName}`,
+          `ORG:${config.botName}`,
+          `TEL;type=CELL;type=VOICE;waid=${digits}:+${digits}`,
+          'END:VCARD',
+        ].join('\n');
 
-      return { vcard };
-    });
+        return { vcard };
+      });
 
-    await send({
-      contacts: {
-        displayName: config.ownerDisplayName,
-        contacts,
-      },
-    });
+      await send({
+        contacts: {
+          displayName: config.ownerDisplayName,
+          contacts,
+        },
+      });
+      return;
+    }
+
+    // ---- Owner ohne Telefonnummer (nur LID / eigenes Konto) --------------
+    // Hier gibt es keine Nummer, aus der sich eine Kontaktkarte bauen ließe.
+    // Statt „kein Owner eingerichtet“ wird der tatsächliche Zustand erklärt.
+    const lines = [
+      '👑 *Owner*',
+      '',
+      `• Quelle: \`${summary.source}\``,
+      `• Name: ${config.ownerDisplayName}`,
+    ];
+
+    if (summary.selfJids.length > 0) {
+      lines.push(
+        '',
+        'Ich laufe auf dem Konto meines Besitzers. Dieses Konto ist der Owner – ' +
+          'eine Kontaktkarte gibt es nur, wenn zusätzlich eine Telefonnummer bekannt ist.',
+      );
+    }
+
+    if (summary.lids.length > 0) {
+      lines.push(`• LIDs: ${summary.lids.length} hinterlegt`);
+    }
+
+    lines.push(
+      '',
+      `_Eine Kontaktkarte kann ich erst schicken, wenn eine Telefonnummer bekannt ist. ` +
+        `Trage sie in die \`.env\` ein: \`OWNER_NUMBERS=+4915112345678\`._`,
+      '',
+      `Mehr zu mir: *${prefix}about*`,
+    );
+
+    await reply(lines.join('\n'));
   },
 };

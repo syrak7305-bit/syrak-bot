@@ -374,7 +374,7 @@ test('Unbekannter Befehl erhält hilfreiche Antwort', async () => {
     await env.runCommand('!gibtsnicht', { chatId: USER_JID });
     const text = env.lastSent()?.content?.text || '';
 
-    assert.match(text, /Unbekannter Befehl/i);
+    assert.match(text, /gibtsnicht/);
     assert.match(text, /help/i);
   } finally {
     env.cleanup();

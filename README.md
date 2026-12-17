@@ -502,7 +502,7 @@ muss Admin sein.
 |---|---|---|---|
 | `!menu` | `übersicht` | alle | Kompakte Befehlsübersicht nach Kategorien |
 | `!help` | `h`, `hilfe`, `commands` | alle | Ausführliche Hilfe, auch `!help <befehl>` |
-| `!about` | `über` | alle | Stellt den Bot kurz vor |
+| `!about` | `über`, `ueber` | alle | Ausführliche Vorstellung: Bot, Entwicklung, Entwickler |
 | `!ping` | `p`, `speed` | alle | Antwortzeit des Bots |
 | `!support` | `kontakt`, `contact`, `kontakte`, `hilfe2` | alle | Support- und Kontaktmöglichkeiten |
 
@@ -586,6 +586,36 @@ muss Admin sein.
 | `!coinflip` | `münze`, `muenze`, `coin`, `kopfoderzahl` | alle | Münzwurf, optional mit Tipp |
 | `!8ball` | `magic8ball`, `kugel`, `orakel` | alle | Scherzhafte Antwort auf Ja/Nein-Fragen |
 | `!rps` | `scheresteinpapier`, `ssp` | alle | Schere, Stein, Papier gegen den Bot |
+| `!joke` | `witz`, `scherz` | alle | Ein flacher Witz, frei Haus |
+| `!fact` | `fakt`, `funfact` | alle | Ein kurzer Fakt |
+
+### Level & Ranking
+
+Jede Nachricht bringt XP – nicht nur Befehle. Die Werte gelten **pro Chat**:
+in einer anderen Gruppe fängt jede Person wieder bei null an. Alles liegt in
+`data/state.json` und überlebt damit jeden Neustart.
+
+| Befehl | Aliase | Rechte | Beschreibung |
+|---|---|---|---|
+| `!rank` | `rang`, `xp`, `me` | alle | Eigenes Level, XP und Platz im Chat |
+| `!top` | `leaderboard`, `rangliste`, `bestenliste`, `best` | alle | Die aktivsten Mitglieder (`!top 25` für mehr) |
+| `!level` | `lvl`, `stufe` | alle | Level einer Person (Mention, Zitat oder Nummer) |
+| `!profile` | `profil`, `spielerprofil`, `card` | alle | Spielerprofil mit Fortschritt und Tagesbonus |
+| `!daily` | `täglich`, `taeglich`, `bonus` | alle | Täglicher XP-Bonus, einmal pro 24 Stunden |
+| `!resetxp` | `xpreset`, `resetrank` | Admin + Gruppe | XP einer Person zurücksetzen |
+
+**XP-Kurve:** Dreieckszahlen – Level 1 = 100 XP, Level 2 = 300 XP,
+Level 3 = 600 XP, Level 4 = 1000 XP. Ein Level-Up wird automatisch in den
+Chat geschrieben (abschaltbar über `XP_ANNOUNCE_LEVEL_UP`).
+
+**Spam-Schutz** (drei unabhängige Bremsen, alle über `.env` einstellbar):
+
+1. `XP_COOLDOWN_MS` – Mindestabstand zwischen zwei XP-Vergaben pro Person
+2. gleicher Text zählt innerhalb von 10 Minuten nur einmal
+3. `XP_HOURLY_CAP` – Obergrenze pro Person und Stunde
+
+Dazu kommen `XP_MIN_LENGTH` (zu kurze Nachrichten bringen nichts) und
+`XP_MAX_PER_MESSAGE` (Deckel pro Nachricht).
 
 ### Intern
 
@@ -764,6 +794,8 @@ Start abzubrechen.
 | `ctx.ai` | KI-Schnittstelle |
 | `ctx.helpers` | Hilfsfunktionen |
 | `ctx.config` | Konfiguration |
+| `ctx.leveling` | Level-System (`getRecord`, `getLeaderboard`, `getRank`, `claimDaily`, …) |
+| `ctx.personality` | Texte und Charakter (Witze, Level-Up-Sprüche, `aboutText`) |
 
 ### Regeln für Commands
 
@@ -779,9 +811,9 @@ Start abzubrechen.
 ## Tests
 
 ```bash
-npm test           # alle 300 Tests
-npm run check      # Syntaxprüfung aller 77 JS-Dateien
-npm run commands   # Befehlsregister ausgeben (48 Befehle)
+npm test           # alle 339 Tests
+npm run check      # Syntaxprüfung aller 88 JS-Dateien
+npm run commands   # Befehlsregister ausgeben (57 Befehle)
 ```
 
 | Suite | Tests | Inhalt |
@@ -792,7 +824,7 @@ npm run commands   # Befehlsregister ausgeben (48 Befehle)
 | `wiring.test.js` | 8 | **Regressionstest durch die echte `index.js`** – hätte den Owner-Bug gefunden |
 | `owner-detection.test.js` | 17 | Owner-Erkennung, LIDs, Gerätekennungen, `fromMe` |
 | `owner-config.test.js` | 16 | Telefonnummern-Normalisierung, `OWNER_JIDS`, `OWNER_AUTO_SELF`, LID↔Telefonnummer über Gruppen-Metadaten, `.env`-Persistenz, „keine hart codierte Nummer“ |
-| `commands-registry.test.js` | 8 | Alle 48 Befehle laden, Alias-Konflikte, Metadaten, Smoke-Test jedes Befehls |
+| `commands-registry.test.js` | 8 | Alle 57 Befehle laden, Alias-Konflikte, Metadaten, Smoke-Test jedes Befehls |
 | `permissions.test.js` | 19 | Owner/Admin/Group/Bot-Admin-Prüfungen |
 | `chat-mode.test.js` | 22 | Trigger-Regeln, Cooldown, Verlauf, KI-Ausfälle |
 | `error-handling.test.js` | 14 | Fehler in Befehlen, Zeitlimits, kaputte Eingaben |
@@ -800,6 +832,8 @@ npm run commands   # Befehlsregister ausgeben (48 Befehle)
 | `own-messages.test.js` | 13 | Eigene Nachrichten: Verarbeitung, Dedupe, Echo-Schutz, keine Selbst-Antwort-Schleife |
 | `qr.test.js` | 5 | QR-Code-Rendering im Terminal, leere/kaputte Eingaben |
 | `session.test.js` | 6 | Session wird archiviert, niemals gelöscht |
+| `leveling.test.js` | 29 | XP-Kurve, Level-Berechnung, XP pro Nachricht, Trennung pro Chat, Spam-Schutz, Persistenz über Neustart, `!rank`/`!top`/`!level`/`!profile`/`!daily` |
+| `owner.test.js` | 10 | `!owner` und `!info` für alle vier Owner-Quellen – der behobene Bug |
 
 > **Hinweis zur Aussagekraft:** Die Tests laufen gegen den echten Handler mit einem
 > Fake-Socket. Sie prüfen Logik, Rechte und Nachrichtenaufbau – **nicht** eine echte
