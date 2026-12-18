@@ -1,6 +1,8 @@
 /* ==========================================================================
-   SyrakBot 4.0 – Control Center Frontend
+   SyrakBot 5.0 – Control Center 2.0 Frontend
    Kein Framework, keine externen Abhängigkeiten.
+   Ansichten: Dashboard · Command Manager · Automation Manager ·
+              AI Manager · System Manager
    ========================================================================== */
 
 (function () {
@@ -10,14 +12,18 @@
     overview: null,
     groups: [],
     commands: [],
+    automations: [],
+    automationHistory: [],
+    ai: null,
+    system: null,
     settings: null,
     activity: [],
     errors: [],
     stream: null,
     streamConnected: false,
-    view: 'overview',
-    groupFilter: '',
+    view: 'dashboard',
     commandFilter: '',
+    commandCategory: '',
   };
 
   const $ = (id) => document.getElementById(id);
@@ -71,23 +77,7 @@
       month: '2-digit',
       hour: '2-digit',
       minute: '2-digit',
-      second: '2-digit',
     });
-  }
-
-  function formatRelative(timestamp) {
-    if (!timestamp) return '—';
-    const diff = Date.now() - Number(timestamp);
-    if (diff < 0) return 'jetzt';
-    const seconds = Math.floor(diff / 1000);
-    if (seconds < 10) return 'gerade eben';
-    if (seconds < 60) return `vor ${seconds}Sek`;
-    const minutes = Math.floor(seconds / 60);
-    if (minutes < 60) return `vor ${minutes}Min`;
-    const hours = Math.floor(minutes / 60);
-    if (hours < 24) return `vor ${hours}Std`;
-    const days = Math.floor(hours / 24);
-    return `vor ${days}T`;
   }
 
   function escapeHtml(value) {
@@ -99,28 +89,22 @@
       .replace(/'/g, '&#39;');
   }
 
-  /* ------------------------------- Toast --------------------------------- */
-
-  function toast(message, type) {
+  function toast(message, kind = '') {
     const stack = $('toastStack');
     if (!stack) return;
-    const element = document.createElement('div');
-    element.className = `toast ${type === 'err' ? 'err' : 'ok'}`;
-    element.textContent = message;
-    stack.appendChild(element);
-    setTimeout(() => {
-      element.style.opacity = '0';
-      element.style.transform = 'translateY(8px)';
-      setTimeout(() => element.remove(), 250);
-    }, 3200);
+    const node = document.createElement('div');
+    node.className = `toast ${kind}`.trim();
+    node.textContent = message;
+    stack.appendChild(node);
+    setTimeout(() => node.remove(), 4200);
   }
 
   /* ------------------------------- API ----------------------------------- */
 
-  async function api(path, options) {
+  async function api(path, options = {}) {
     const response = await fetch(path, {
       credentials: 'same-origin',
-      headers: { 'Content-Type': 'application/json' },
+      headers: { 'Content-Type': 'application/json', ...(options.headers || {}) },
       ...options,
     });
 
@@ -143,7 +127,7 @@
     return data;
   }
 
-  /* ----------------------------- Auth ------------------------------------ */
+  /* ------------------------------- Auth ---------------------------------- */
 
   function showLogin() {
     $('loginScreen').hidden = false;
@@ -180,7 +164,7 @@
       showApp();
       await loadAll();
       connectStream();
-    } catch (error) {
+    } catch {
       errorBox.textContent = 'Server nicht erreichbar.';
     }
   }
@@ -213,10 +197,28 @@
       state.errors = Array.isArray(overview.errors) ? overview.errors : [];
 
       renderAll();
+      await loadViewData(state.view);
     } catch (error) {
-      if (error && error.message !== 'Nicht angemeldet.') {
-        toast(error.message, 'err');
+      if (error && error.message !== 'Nicht angemeldet.') toast(error.message, 'err');
+    }
+  }
+
+  async function loadViewData(view) {
+    try {
+      if (view === 'automations') {
+        const data = await api('/api/automations');
+        state.automations = Array.isArray(data.tasks) ? data.tasks : [];
+        state.automationHistory = Array.isArray(data.history) ? data.history : [];
+        renderAutomations();
+      } else if (view === 'ai') {
+        state.ai = await api('/api/ai');
+        renderAi();
+      } else if (view === 'system') {
+        state.system = await api('/api/system');
+        renderSystem();
       }
+    } catch (error) {
+      if (error && error.message !== 'Nicht angemeldet.') toast(error.message, 'err');
     }
   }
 
@@ -237,7 +239,8 @@
         state.activity = Array.isArray(data.activity) ? data.activity : state.activity;
         state.errors = Array.isArray(data.errors) ? data.errors : state.errors;
         setStreamConnected(true);
-        renderAll();
+        renderDashboard();
+        renderConnection();
       } catch {
         /* ignorieren */
       }
@@ -258,52 +261,17 @@
         const item = JSON.parse(event.data);
         state.activity.unshift(item);
         if (state.activity.length > 250) state.activity.length = 250;
-        renderActivity();
+        renderDashboard();
       } catch {
         /* ignorieren */
       }
     });
 
-    stream.addEventListener('error', (event) => {
-      // EventSource-Fehler haben kein data-Feld; Telemetrie-Fehler schon.
-      if (!event.data) {
-        setStreamConnected(false);
-        return;
-      }
-      try {
-        const item = JSON.parse(event.data);
-        state.errors.unshift(item);
-        if (state.errors.length > 100) state.errors.length = 100;
-        renderErrors();
-      } catch {
-        /* ignorieren */
-      }
-    });
-
-    stream.addEventListener('groups', (event) => {
-      try {
-        const groups = JSON.parse(event.data);
-        if (Array.isArray(groups)) {
-          // Settings aus bestehender Liste bewahren
-          const settingsByJid = new Map(state.groups.map((group) => [group.jid, group.settings || {}]));
-          state.groups = groups.map((group) => ({
-            ...group,
-            settings: settingsByJid.get(group.jid) || group.settings || {},
-          }));
-          renderGroups();
-        }
-      } catch {
-        /* ignorieren */
-      }
-    });
-
-    stream.onerror = () => {
+    stream.addEventListener('error', () => {
       setStreamConnected(false);
-    };
+    });
 
-    stream.onopen = () => {
-      setStreamConnected(true);
-    };
+    stream.onopen = () => setStreamConnected(true);
   }
 
   function closeStream() {
@@ -322,553 +290,542 @@
     state.streamConnected = connected;
     const dot = $('liveDot');
     const label = $('liveLabel');
-    if (!dot || !label) return;
-    dot.classList.toggle('on', connected);
-    dot.classList.toggle('off', !connected);
-    label.textContent = connected ? 'Live verbunden' : 'Verbindung getrennt';
+    if (dot) dot.className = `live-dot ${connected ? 'on' : 'off'}`;
+    if (label) label.textContent = connected ? 'Live verbunden' : 'Nicht verbunden';
   }
 
-  /* ----------------------------- Rendern --------------------------------- */
+  /* --------------------------- Darstellung ------------------------------- */
 
   function renderAll() {
-    renderConnection();
-    renderStats();
-    renderSystem();
-    renderChart();
-    renderActivity();
-    renderErrors();
-    renderGroups();
+    renderDashboard();
     renderCommands();
-    renderSettings();
-    renderBrand();
+    renderConnection();
+    if (state.view === 'automations') renderAutomations();
+    if (state.view === 'ai') renderAi();
+    if (state.view === 'system') renderSystem();
   }
-
-  function renderBrand() {
-    const overview = state.overview || {};
-    if (overview.botName) $('brandName').textContent = overview.botName;
-    if (overview.version) $('brandVersion').textContent = `v${overview.version}`;
-  }
-
-  const CONNECTION_LABELS = {
-    starting: 'Startet',
-    connecting: 'Verbinde',
-    qr: 'QR-Code nötig',
-    open: 'Verbunden',
-    reconnecting: 'Verbinde neu',
-    closed: 'Getrennt',
-    logged_out: 'Abgemeldet',
-    error: 'Fehler',
-    unknown: 'Unbekannt',
-  };
 
   function renderConnection() {
-    const connection = (state.overview && state.overview.connection) || { state: 'unknown' };
-    const key = CONNECTION_LABELS[connection.state] ? connection.state : 'unknown';
-    const label = CONNECTION_LABELS[key];
+    const connection = (state.overview && state.overview.connection) || {};
+    const stateName = connection.state || 'unknown';
+    const labels = {
+      open: 'Verbunden',
+      qr: 'QR-Code nötig',
+      connecting: 'Verbinde …',
+      starting: 'Startet …',
+      reconnecting: 'Verbinde neu …',
+      closed: 'Getrennt',
+      logged_out: 'Abgemeldet',
+      error: 'Fehler',
+      unknown: 'Unbekannt',
+    };
 
     const badge = $('connectionBadge');
-    if (badge) {
-      badge.className = `status-badge ${key}`;
-      $('connectionText').textContent = label;
-    }
+    if (badge) badge.className = `status-badge ${stateName}`;
+    const text = $('connectionText');
+    if (text) text.textContent = labels[stateName] || stateName;
 
-    const statValue = $('statConnection');
-    if (statValue) statValue.textContent = label;
-
-    const statSub = $('statConnectionSub');
-    if (statSub) {
-      if (connection.state === 'open') {
-        statSub.textContent = `stabil seit ${formatDuration(connection.stateDurationMs)}`;
-      } else if (connection.lastError) {
-        statSub.textContent = connection.lastError;
-      } else if (connection.attempts) {
-        statSub.textContent = `${connection.attempts} Versuch(e)`;
-      } else {
-        statSub.textContent = `seit ${formatDuration(connection.stateDurationMs)}`;
-      }
-    }
+    const statConnection = $('statConnection');
+    if (statConnection) statConnection.textContent = labels[stateName] || stateName;
+    const sub = $('statConnectionSub');
+    if (sub) sub.textContent = connection.updatedAt ? `Stand ${formatTime(connection.updatedAt)}` : '—';
   }
 
-  function renderStats() {
+  function renderDashboard() {
     const overview = state.overview || {};
     const stats = overview.stats || {};
     const system = overview.system || {};
 
-    $('statUptime').textContent = formatDuration(system.uptimeMs);
-    $('statUptimeSub').textContent = system.node ? `Node ${system.node}` : 'seit dem Start';
-
-    $('statMessages').textContent = formatNumber(stats.messages);
-    $('statCommands').textContent = formatNumber(stats.commands);
-    $('statErrors').textContent = formatNumber(stats.errors);
-    $('statGroups').textContent = formatNumber(state.groups.length);
-
-    const since = stats.since ? formatRelative(stats.since) : '—';
-    $('statMessagesSub').textContent = `seit ${since}`;
-    $('statCommandsSub').textContent = `${Object.keys(stats.byCommand || {}).length} verschiedene`;
-    $('statErrorsSub').textContent = `${state.errors.length} im Puffer`;
-    $('statGroupsSub').textContent = 'bekannt';
-  }
-
-  function renderMeter(fillId, valueId, percent, text, warnAt, errAt) {
-    const fill = $(fillId);
-    const value = $(valueId);
-    if (!fill || !value) return;
-    const clamped = Math.max(0, Math.min(100, Number(percent) || 0));
-    fill.style.width = `${clamped}%`;
-    fill.classList.toggle('warn', clamped >= (warnAt || 75) && clamped < (errAt || 90));
-    fill.classList.toggle('err', clamped >= (errAt || 90));
-    value.textContent = text;
-  }
-
-  function renderSystem() {
-    const system = (state.overview && state.overview.system) || null;
-    const kv = $('systemKv');
-    if (!kv) return;
-
-    if (!system) {
-      kv.innerHTML = '<dt>Status</dt><dd>Keine Systemdaten</dd>';
-      return;
+    if (overview.version) {
+      const version = $('brandVersion');
+      if (version) version.textContent = `v${overview.version}`;
+    }
+    if (overview.botName) {
+      const brand = $('brandName');
+      if (brand) brand.textContent = overview.botName;
     }
 
-    const memory = system.memory || {};
-    const disk = system.disk || null;
+    const set = (id, value) => {
+      const node = $(id);
+      if (node) node.textContent = value;
+    };
 
-    const rssPercent = memory.systemTotal ? (memory.rss / memory.systemTotal) * 100 : 0;
-    renderMeter(
-      'meterMemoryFill',
-      'meterMemoryValue',
-      rssPercent,
-      `${formatBytes(memory.rss)} / ${formatBytes(memory.systemTotal)}`,
-    );
+    set('statUptime', formatDuration(system.uptimeMs));
+    set('statMessages', formatNumber(stats.messages));
+    set('statCommands', formatNumber(stats.commands));
+    set('statErrors', formatNumber(stats.errors));
+    set('statGroups', formatNumber((state.groups || []).length));
+    renderConnection();
 
-    const heapPercent = memory.heapTotal ? (memory.heapUsed / memory.heapTotal) * 100 : 0;
-    renderMeter(
-      'meterHeapFill',
-      'meterHeapValue',
-      heapPercent,
-      `${formatBytes(memory.heapUsed)} / ${formatBytes(memory.heapTotal)}`,
-    );
-
-    if (disk) {
-      renderMeter(
-        'meterDiskFill',
-        'meterDiskValue',
-        disk.usedPercent,
-        `${formatBytes(disk.used)} / ${formatBytes(disk.total)} (${disk.usedPercent}%)`,
-      );
-    } else {
-      renderMeter('meterDiskFill', 'meterDiskValue', 0, 'nicht verfügbar');
-    }
-
-    $('systemHint').textContent = system.os || 'System';
-
-    const rows = [
-      ['Betriebssystem', system.os || '—'],
-      ['CPU', system.cpu || '—'],
-      ['Load', Array.isArray(system.load) ? system.load.map((n) => Number(n).toFixed(2)).join(' / ') : '—'],
-      ['Prozess', `PID ${system.pid || '—'}`],
-      ['Prozess-Laufzeit', formatDuration(system.processUptimeMs)],
-      ['Node', system.node || '—'],
-    ];
-
-    kv.innerHTML = rows
-      .map(([key, value]) => `<dt>${escapeHtml(key)}</dt><dd>${escapeHtml(value)}</dd>`)
-      .join('');
-  }
-
-  function renderChart() {
-    const canvas = $('activityChart');
-    if (!canvas) return;
-    const context = canvas.getContext('2d');
-    if (!context) return;
-
-    const history = (state.overview && Array.isArray(state.overview.history) && state.overview.history) || [];
-
-    const ratio = window.devicePixelRatio || 1;
-    const width = canvas.clientWidth || 640;
-    const height = 220;
-    if (canvas.width !== Math.floor(width * ratio) || canvas.height !== Math.floor(height * ratio)) {
-      canvas.width = Math.floor(width * ratio);
-      canvas.height = Math.floor(height * ratio);
-    }
-    context.setTransform(ratio, 0, 0, ratio, 0, 0);
-    context.clearRect(0, 0, width, height);
-
-    const padding = { top: 16, right: 12, bottom: 22, left: 34 };
-    const plotWidth = width - padding.left - padding.right;
-    const plotHeight = height - padding.top - padding.bottom;
-
-    // Raster
-    context.strokeStyle = 'rgba(110, 150, 255, 0.12)';
-    context.lineWidth = 1;
-    for (let i = 0; i <= 4; i += 1) {
-      const y = padding.top + (plotHeight / 4) * i;
-      context.beginPath();
-      context.moveTo(padding.left, y);
-      context.lineTo(width - padding.right, y);
-      context.stroke();
-    }
-
-    if (history.length < 2) {
-      context.fillStyle = 'rgba(139, 160, 189, 0.85)';
-      context.font = '12px "Segoe UI", system-ui, sans-serif';
-      context.textAlign = 'center';
-      context.fillText('Sammle Verlaufsdaten …', width / 2, height / 2);
-      return;
-    }
-
-    // Delta-Werte pro Probe (neue Nachrichten/Befehle/Fehler)
-    const points = [];
-    for (let i = 1; i < history.length; i += 1) {
-      const prev = history[i - 1];
-      const current = history[i];
-      points.push({
-        at: current.at,
-        messages: Math.max(0, (current.messages || 0) - (prev.messages || 0)),
-        commands: Math.max(0, (current.commands || 0) - (prev.commands || 0)),
-        errors: Math.max(0, (current.errors || 0) - (prev.errors || 0)),
-      });
-    }
-
-    const maxValue = Math.max(
-      1,
-      ...points.map((point) => Math.max(point.messages, point.commands, point.errors)),
-    );
-
-    const stepX = points.length > 1 ? plotWidth / (points.length - 1) : plotWidth;
-
-    function drawSeries(key, color) {
-      context.beginPath();
-      points.forEach((point, index) => {
-        const x = padding.left + stepX * index;
-        const y = padding.top + plotHeight - (point[key] / maxValue) * plotHeight;
-        if (index === 0) context.moveTo(x, y);
-        else context.lineTo(x, y);
-      });
-      context.strokeStyle = color;
-      context.lineWidth = 2;
-      context.lineJoin = 'round';
-      context.stroke();
-
-      // Fläche
-      context.lineTo(padding.left + stepX * (points.length - 1), padding.top + plotHeight);
-      context.lineTo(padding.left, padding.top + plotHeight);
-      context.closePath();
-      const gradient = context.createLinearGradient(0, padding.top, 0, padding.top + plotHeight);
-      gradient.addColorStop(0, `${color}33`);
-      gradient.addColorStop(1, `${color}00`);
-      context.fillStyle = gradient;
-      context.fill();
-    }
-
-    drawSeries('messages', '#38bdf8');
-    drawSeries('commands', '#a855f7');
-    drawSeries('errors', '#ef4444');
-
-    // Y-Achse
-    context.fillStyle = 'rgba(139, 160, 189, 0.75)';
-    context.font = '10px "Segoe UI", system-ui, sans-serif';
-    context.textAlign = 'right';
-    for (let i = 0; i <= 4; i += 1) {
-      const value = Math.round((maxValue / 4) * (4 - i));
-      const y = padding.top + (plotHeight / 4) * i + 3;
-      context.fillText(String(value), padding.left - 6, y);
-    }
-
-    // X-Achse (erste/letzte Zeit)
-    context.textAlign = 'left';
-    context.fillText(formatTime(points[0].at), padding.left, height - 6);
-    context.textAlign = 'right';
-    context.fillText(formatTime(points[points.length - 1].at), width - padding.right, height - 6);
-  }
-
-  function activityItemHtml(item) {
-    const ok = item.ok !== false;
-    const command = item.command ? `!${item.command}` : '';
-    const title = command || (item.type === 'message' ? 'Nachricht' : item.type || 'Aktivität');
-    const meta = [
-      item.chatType === 'group' ? 'Gruppe' : item.chatType === 'direct' ? 'Direkt' : 'Sonstige',
-      formatTime(item.at),
-      item.durationMs != null ? `${item.durationMs} ms` : null,
-      item.senderRole || null,
-    ]
-      .filter(Boolean)
-      .join(' · ');
-
-    return `
-      <div class="list-item">
-        <span class="tag ${ok ? 'ok' : 'err'}">${ok ? 'OK' : 'FEHLER'}</span>
-        <div class="body">
-          <div class="title">${escapeHtml(title)}${item.detail ? ` – ${escapeHtml(item.detail)}` : ''}</div>
-          <div class="meta">${escapeHtml(meta)}</div>
-        </div>
-      </div>`;
-  }
-
-  function renderActivity() {
-    const list = state.activity.slice(0, 30);
-    const overviewBox = $('overviewActivity');
-    const fullBox = $('activityList');
-
-    const html = list.length
-      ? list.map(activityItemHtml).join('')
-      : '<div class="empty">Noch keine Aktivitäten aufgezeichnet.</div>';
-
-    if (overviewBox) overviewBox.innerHTML = html;
-    if (fullBox) fullBox.innerHTML = state.activity.length
-      ? state.activity.slice(0, 200).map(activityItemHtml).join('')
-      : '<div class="empty">Noch keine Aktivitäten aufgezeichnet.</div>';
-
-    const hint = $('activityCountHint');
-    if (hint) hint.textContent = `${state.activity.length} Einträge`;
-    const hintFull = $('activityHint');
-    if (hintFull) hintFull.textContent = `${state.activity.length} Einträge im Puffer`;
-  }
-
-  function errorItemHtml(item) {
-    const meta = [
-      item.scope || 'bot',
-      item.code || null,
-      item.command ? `!${item.command}` : null,
-      formatDateTime(item.at),
-    ]
-      .filter(Boolean)
-      .join(' · ');
-
-    return `
-      <div class="list-item">
-        <span class="tag err">FEHLER</span>
-        <div class="body">
-          <div class="title">${escapeHtml(item.message || 'Unbekannter Fehler')}</div>
-          <div class="meta">${escapeHtml(meta)}</div>
-        </div>
-      </div>`;
-  }
-
-  function renderErrors() {
-    const list = state.errors.slice(0, 20);
-    const overviewBox = $('overviewErrors');
-    const fullBox = $('errorList');
-
-    const html = list.length
-      ? list.map(errorItemHtml).join('')
-      : '<div class="empty">Keine Fehler protokolliert. 🎉</div>';
-
-    if (overviewBox) overviewBox.innerHTML = html;
-    if (fullBox) fullBox.innerHTML = state.errors.length
-      ? state.errors.slice(0, 100).map(errorItemHtml).join('')
-      : '<div class="empty">Keine Fehler protokolliert. 🎉</div>';
-
-    const hint = $('errorCountHint');
-    if (hint) hint.textContent = `${state.errors.length} Einträge`;
-    const hintFull = $('errorsHint');
-    if (hintFull) hintFull.textContent = `${state.errors.length} Einträge im Puffer`;
-  }
-
-  const TOGGLE_LABELS = {
-    welcome: 'Willkommen',
-    goodbye: 'Abschied',
-    antilink: 'Anti-Link',
-    chatMode: 'KI-Chatmodus',
-  };
-
-  function renderGroups() {
-    const container = $('groupList');
-    if (!container) return;
-
-    const filter = state.groupFilter.trim().toLowerCase();
-    const groups = state.groups.filter((group) => {
-      if (!filter) return true;
-      return String(group.subject || '').toLowerCase().includes(filter);
-    });
-
-    const hint = $('groupsHint');
-    if (hint) hint.textContent = `${state.groups.length} Gruppen`;
-
-    if (groups.length === 0) {
-      container.innerHTML = `<div class="empty">${
-        state.groups.length === 0 ? 'Noch keine Gruppen bekannt.' : 'Keine Gruppe passt zur Suche.'
-      }</div>`;
-      return;
-    }
-
-    container.innerHTML = groups
-      .map((group) => {
-        const settings = group.settings || {};
-        const toggles = Object.keys(TOGGLE_LABELS)
-          .map((key) => {
-            const checked = Boolean(settings[key]);
-            return `
-              <label class="toggle" title="${escapeHtml(TOGGLE_LABELS[key])}">
-                <input type="checkbox" data-jid="${escapeHtml(group.jid)}" data-key="${key}" ${checked ? 'checked' : ''} />
-                <span class="switch"></span>
-                <span>${escapeHtml(TOGGLE_LABELS[key])}</span>
-              </label>`;
+    // Aktivität
+    const activityList = $('activityList');
+    if (activityList) {
+      const items = (state.activity || []).slice(0, 12);
+      if (items.length === 0) {
+        activityList.innerHTML = '<div class="empty">Noch keine Aktivität.</div>';
+      } else {
+        activityList.innerHTML = items
+          .map((item) => {
+            const title = item.command ? `!${escapeHtml(item.command)}` : escapeHtml(item.type || 'Ereignis');
+            const meta = [item.chatId ? escapeHtml(item.chatId) : '', formatTime(item.at || item.timestamp)]
+              .filter(Boolean)
+              .join(' · ');
+            return `<div class="list-item"><div class="body"><div class="title">${title}</div><div class="meta">${meta}</div></div></div>`;
           })
           .join('');
-
-        const meta = [
-          `${group.participants || 0} Teilnehmer`,
-          `${group.admins || 0} Admins`,
-          `${group.messages || 0} Nachrichten`,
-          group.lastActivityAt ? `zuletzt ${formatRelative(group.lastActivityAt)}` : 'keine Aktivität',
-        ].join(' · ');
-
-        return `
-          <div class="group-card">
-            <div class="group-top">
-              <div>
-                <div class="group-name">${escapeHtml(group.subject || 'Unbenannte Gruppe')}</div>
-                <div class="group-meta">${escapeHtml(meta)}</div>
-              </div>
-            </div>
-            <div class="group-toggles">${toggles}</div>
-          </div>`;
-      })
-      .join('');
-
-    container.querySelectorAll('input[type="checkbox"][data-jid]').forEach((input) => {
-      input.addEventListener('change', () => toggleGroupSetting(input));
-    });
-  }
-
-  async function toggleGroupSetting(input) {
-    const jid = input.dataset.jid;
-    const key = input.dataset.key;
-    const enabled = input.checked;
-
-    input.disabled = true;
-    try {
-      const result = await api('/api/settings', {
-        method: 'POST',
-        body: JSON.stringify({ chatId: jid, key, enabled }),
-      });
-
-      const group = state.groups.find((item) => item.jid === jid);
-      if (group && result && result.settings) {
-        group.settings = { ...group.settings, ...result.settings };
       }
-      toast(`${TOGGLE_LABELS[key] || key} ${enabled ? 'aktiviert' : 'deaktiviert'}.`, 'ok');
-    } catch (error) {
-      input.checked = !enabled;
-      toast(error.message || 'Speichern fehlgeschlagen.', 'err');
-    } finally {
-      input.disabled = false;
+    }
+
+    // System-Meter
+    const meters = $('systemMeters');
+    if (meters) {
+      const memory = system.memory || {};
+      const rows = [];
+      if (typeof memory.rss === 'number') {
+        rows.push(barRow('Speicher (RSS)', formatBytes(memory.rss), Math.min(100, (memory.rss / (memory.heapTotal || memory.rss * 1.5)) * 100)));
+      }
+      if (typeof system.loadAverage === 'number') {
+        rows.push(barRow('Load Average', system.loadAverage.toFixed(2), Math.min(100, system.loadAverage * 25)));
+      }
+      if (typeof system.cpuCount === 'number') {
+        rows.push(statusRow('CPU-Kerne', String(system.cpuCount)));
+      }
+      if (typeof system.node === 'string') {
+        rows.push(statusRow('Node.js', system.node));
+      }
+      if (typeof system.platform === 'string') {
+        rows.push(statusRow('Plattform', `${system.platform} ${system.arch || ''}`.trim()));
+      }
+      meters.innerHTML = rows.length ? `<div class="status-list">${rows.join('')}</div>` : '<div class="empty">Keine Systemdaten.</div>';
     }
   }
 
+  function statusRow(label, value, kind = '') {
+    return `<div class="status-row"><span class="label">${escapeHtml(label)}</span><span class="value ${kind}">${escapeHtml(value)}</span></div>`;
+  }
+
+  function barRow(label, value, percent) {
+    const safe = Math.max(0, Math.min(100, Number(percent) || 0));
+    return `<div class="bar-row"><div class="bar-head"><span>${escapeHtml(label)}</span><span>${escapeHtml(value)}</span></div><div class="bar-track"><div class="bar-fill" style="width:${safe.toFixed(1)}%"></div></div></div>`;
+  }
+
+  /* --------------------------- Command Manager --------------------------- */
+
   function renderCommands() {
-    const container = $('commandGrid');
-    if (!container) return;
+    const grid = $('commandGrid');
+    if (!grid) return;
+
+    const categories = [...new Set(state.commands.map((c) => c.category || 'Allgemein'))].sort((a, b) => a.localeCompare(b, 'de'));
+    const select = $('commandCategory');
+    if (select) {
+      const current = state.commandCategory;
+      select.innerHTML =
+        '<option value="">Alle Kategorien</option>' +
+        categories.map((cat) => `<option value="${escapeHtml(cat)}">${escapeHtml(cat)}</option>`).join('');
+      select.value = current;
+    }
 
     const filter = state.commandFilter.trim().toLowerCase();
-    const commands = state.commands.filter((command) => {
+    const filtered = state.commands.filter((command) => {
+      if (state.commandCategory && (command.category || 'Allgemein') !== state.commandCategory) return false;
       if (!filter) return true;
-      const haystack = [command.name, command.description, command.category, ...(command.aliases || [])]
-        .join(' ')
-        .toLowerCase();
+      const haystack = [command.name, command.description, ...(command.aliases || [])].join(' ').toLowerCase();
       return haystack.includes(filter);
     });
 
-    const hint = $('commandsHint');
-    if (hint) hint.textContent = `${state.commands.length} Befehle`;
+    const hint = $('commandCountHint');
+    if (hint) hint.textContent = `${filtered.length} von ${state.commands.length} Befehlen`;
 
-    if (commands.length === 0) {
-      container.innerHTML = `<div class="empty">${
-        state.commands.length === 0 ? 'Keine Befehle geladen.' : 'Kein Befehl passt zur Suche.'
-      }</div>`;
+    if (filtered.length === 0) {
+      grid.innerHTML = '<div class="empty">Keine Befehle gefunden.</div>';
       return;
     }
 
-    container.innerHTML = commands
+    grid.innerHTML = filtered
       .map((command) => {
         const chips = [];
-        if (command.ownerOnly) chips.push('<span class="chip">Owner</span>');
-        if (command.adminOnly) chips.push('<span class="chip">Admin</span>');
+        if (command.ownerOnly) chips.push('<span class="chip owner">Owner</span>');
+        if (command.adminOnly) chips.push('<span class="chip admin">Admin</span>');
         if (command.groupOnly) chips.push('<span class="chip">Gruppe</span>');
-        if (command.botAdminOnly) chips.push('<span class="chip">Bot-Admin</span>');
-        if (command.category) chips.push(`<span class="chip">${escapeHtml(command.category)}</span>`);
-
-        const aliases = Array.isArray(command.aliases) && command.aliases.length
-          ? `Aliase: ${command.aliases.map((alias) => `!${alias}`).join(', ')}`
-          : '';
-
+        if (command.uses) chips.push(`<span class="chip">${formatNumber(command.uses)}×</span>`);
+        const aliases = (command.aliases || []).length ? `Aliase: ${escapeHtml(command.aliases.join(', '))}` : '';
+        const toggleLabel = command.enabled ? 'Deaktivieren' : 'Aktivieren';
         return `
-          <div class="command-card">
+          <div class="command-card ${command.enabled ? '' : 'disabled'}">
             <div class="name">!${escapeHtml(command.name)}</div>
-            <div class="desc">${escapeHtml(command.description || 'Keine Beschreibung.')}</div>
+            <div class="desc">${escapeHtml(command.description || '')}</div>
             <div class="usage">${escapeHtml(command.usage || '')}</div>
-            ${aliases ? `<div class="usage">${escapeHtml(aliases)}</div>` : ''}
+            <div class="meta" style="font-size:0.74rem;color:var(--muted);margin-top:6px">${aliases}</div>
             <div class="chips">${chips.join('')}</div>
+            <div class="card-actions">
+              <span class="pill ${command.enabled ? 'on' : 'off'}">${command.enabled ? 'aktiv' : 'deaktiviert'}</span>
+              <button class="btn btn-small" type="button" data-command-toggle="${escapeHtml(command.name)}" data-enabled="${command.enabled ? 'false' : 'true'}">${toggleLabel}</button>
+            </div>
           </div>`;
       })
       .join('');
   }
 
-  function renderSettings() {
-    const settings = state.settings;
-    if (!settings) return;
-
-    const bot = settings.bot || {};
-    const ai = settings.ai;
-    const dashboard = settings.dashboard || {};
-
-    const botRows = [
-      ['Name', bot.name || '—'],
-      ['Version', bot.version || '—'],
-      ['Präfix', bot.prefix || '—'],
-      ['Beschreibung', bot.description || '—'],
-      ['Repository', bot.repoUrl || '—'],
-    ];
-    $('settingsBot').innerHTML = botRows
-      .map(([key, value]) => `<dt>${escapeHtml(key)}</dt><dd>${escapeHtml(value)}</dd>`)
-      .join('');
-
-    let aiRows;
-    if (!ai) {
-      aiRows = [['Status', 'AI-Modul nicht geladen']];
-    } else if (!ai.configured) {
-      aiRows = [
-        ['Status', 'Nicht konfiguriert'],
-        ['Anbieter', ai.provider || 'none'],
-        ['Hinweis', 'Bot läuft ohne KI. API-Schlüssel über Umgebungsvariablen setzen.'],
-      ];
-    } else {
-      aiRows = [
-        ['Status', 'Konfiguriert'],
-        ['Anbieter', ai.provider || '—'],
-        ['Modell', ai.model || '—'],
-        ['API-Schlüssel', ai.hasApiKey ? 'gesetzt' : 'nicht gesetzt'],
-        ['Sprachnachrichten', ai.transcriptionConfigured ? 'aktiv' : 'nicht aktiv'],
-        ['Transkriptionsmodell', ai.transcribeModel || '—'],
-      ];
+  async function toggleCommand(name, enabled) {
+    try {
+      await api('/api/commands/toggle', { method: 'POST', body: JSON.stringify({ name, enabled }) });
+      const data = await api('/api/commands');
+      state.commands = Array.isArray(data.commands) ? data.commands : state.commands;
+      renderCommands();
+      toast(`!${name} ${enabled ? 'aktiviert' : 'deaktiviert'}`, 'ok');
+    } catch (error) {
+      if (error && error.message !== 'Nicht angemeldet.') toast(error.message, 'err');
     }
-    $('settingsAi').innerHTML = aiRows
-      .map(([key, value]) => `<dt>${escapeHtml(key)}</dt><dd>${escapeHtml(value)}</dd>`)
-      .join('');
-
-    const dashboardRows = [
-      ['Status', dashboard.enabled ? 'aktiv' : 'deaktiviert'],
-      ['Host', dashboard.host || '—'],
-      ['Port', String(dashboard.port || '—')],
-      ['Token', dashboard.tokenConfigured ? 'konfiguriert' : 'nicht konfiguriert'],
-      ['Token-Quelle', dashboard.tokenSource || '—'],
-      ['Aktualisierung', `${dashboard.streamIntervalMs || 0} ms`],
-    ];
-    $('settingsDashboard').innerHTML = dashboardRows
-      .map(([key, value]) => `<dt>${escapeHtml(key)}</dt><dd>${escapeHtml(value)}</dd>`)
-      .join('');
   }
 
-  /* ----------------------------- Navigation ------------------------------ */
+  /* ------------------------- Automation Manager -------------------------- */
+
+  function scheduleLabel(task) {
+    const schedule = task.schedule || {};
+    if (schedule.kind === 'daily') return `täglich ${schedule.time}`;
+    if (schedule.kind === 'weekly') return `wöchentlich ${schedule.time}`;
+    if (schedule.kind === 'interval') return `alle ${Math.round((schedule.everyMs || 0) / 60000)} Min`;
+    if (schedule.kind === 'once') return `einmalig ${formatDateTime(schedule.at)}`;
+    return task.event ? `Ereignis: ${task.event}` : '—';
+  }
+
+  function renderAutomations() {
+    const list = $('automationList');
+    const history = $('automationHistory');
+    const hint = $('automationCountHint');
+    if (hint) hint.textContent = `${state.automations.length} Automatisierungen`;
+
+    if (list) {
+      if (state.automations.length === 0) {
+        list.innerHTML = '<div class="empty">Keine Automatisierungen angelegt.</div>';
+      } else {
+        list.innerHTML = state.automations
+          .map((task) => {
+            const title = `${escapeHtml(task.name || task.type)} <span class="pill ${task.enabled ? 'on' : 'off'}">${task.enabled ? 'aktiv' : 'pausiert'}</span>`;
+            const meta = [
+              escapeHtml(task.type),
+              escapeHtml(task.chatId),
+              scheduleLabel(task),
+              task.nextRunAt ? `nächste: ${formatDateTime(task.nextRunAt)}` : '',
+            ]
+              .filter(Boolean)
+              .join(' · ');
+            return `
+              <div class="item-row">
+                <div class="item-main">
+                  <div class="item-title">${title}</div>
+                  <div class="item-meta">${meta}</div>
+                </div>
+                <div class="item-actions">
+                  <button class="btn btn-small" type="button" data-automation-toggle="${escapeHtml(task.id)}" data-enabled="${task.enabled ? 'false' : 'true'}">${task.enabled ? 'Pausieren' : 'Aktivieren'}</button>
+                  <button class="btn btn-small" type="button" data-automation-run="${escapeHtml(task.id)}">Jetzt</button>
+                  <button class="btn btn-small" type="button" data-automation-delete="${escapeHtml(task.id)}">Löschen</button>
+                </div>
+              </div>`;
+          })
+          .join('');
+      }
+    }
+
+    if (history) {
+      if (state.automationHistory.length === 0) {
+        history.innerHTML = '<div class="empty">Kein Verlauf.</div>';
+      } else {
+        history.innerHTML = state.automationHistory
+          .slice(0, 20)
+          .map((entry) => {
+            const title = escapeHtml(entry.name || entry.type || 'Ausführung');
+            const meta = [formatDateTime(entry.at), entry.chatId ? escapeHtml(entry.chatId) : '', entry.ok === false ? 'fehlgeschlagen' : 'ok']
+              .filter(Boolean)
+              .join(' · ');
+            return `<div class="list-item"><div class="body"><div class="title">${title}</div><div class="meta">${meta}</div></div></div>`;
+          })
+          .join('');
+      }
+    }
+  }
+
+  async function reloadAutomations() {
+    const data = await api('/api/automations');
+    state.automations = Array.isArray(data.tasks) ? data.tasks : [];
+    state.automationHistory = Array.isArray(data.history) ? data.history : [];
+    renderAutomations();
+  }
+
+  async function createAutomation(event) {
+    event.preventDefault();
+    const errorBox = $('automationError');
+    if (errorBox) errorBox.textContent = '';
+
+    const type = $('autoType').value;
+    const chatId = $('autoChat').value.trim();
+    const name = $('autoName').value.trim();
+    const text = $('autoText').value.trim();
+    const scheduleKind = $('autoSchedule').value;
+    const value = $('autoValue').value.trim();
+    const keyword = $('autoKeyword').value.trim();
+    const eventType = $('autoEvent').value;
+
+    const payload = { chatId, type, name, text };
+
+    if (type === 'keyword') {
+      payload.keyword = keyword;
+      payload.event = 'message';
+    } else if (type === 'event') {
+      payload.event = eventType;
+    } else {
+      if (scheduleKind === 'daily') payload.schedule = { kind: 'daily', time: value || '09:00' };
+      else if (scheduleKind === 'interval') payload.schedule = { kind: 'interval', everyMs: Math.max(1, Number(value) || 60) * 60000 };
+      else payload.schedule = { kind: 'once', at: Date.now() + Math.max(1, Number(value) || 10) * 60000 };
+    }
+
+    try {
+      await api('/api/automations', { method: 'POST', body: JSON.stringify(payload) });
+      $('automationForm').reset();
+      await reloadAutomations();
+      toast('Automatisierung angelegt', 'ok');
+    } catch (error) {
+      if (errorBox) errorBox.textContent = error.message;
+    }
+  }
+
+  async function automationAction(action, id, enabled) {
+    try {
+      if (action === 'toggle') {
+        await api('/api/automations/toggle', { method: 'POST', body: JSON.stringify({ id, enabled }) });
+      } else if (action === 'delete') {
+        await api('/api/automations/delete', { method: 'POST', body: JSON.stringify({ id }) });
+      } else if (action === 'run') {
+        await api('/api/automations/run', { method: 'POST', body: JSON.stringify({ id }) });
+      }
+      await reloadAutomations();
+    } catch (error) {
+      if (error && error.message !== 'Nicht angemeldet.') toast(error.message, 'err');
+    }
+  }
+
+  /* ----------------------------- AI Manager ------------------------------ */
+
+  function renderAi() {
+    const box = $('aiStatus');
+    const insightsBox = $('aiInsights');
+    if (!box || !insightsBox) return;
+
+    const data = state.ai || {};
+    const status = data.status || {};
+    const settings = data.settings || {};
+    const features = status.features || {};
+
+    const rows = [
+      statusRow('KI konfiguriert', status.configured ? 'ja' : 'nein', status.configured ? 'ok' : ''),
+      statusRow('Provider', status.provider || '—'),
+      statusRow('Modell', status.model || '—'),
+      statusRow('Chat-Funktionen', features.chat ? 'aktiv' : 'aus'),
+      statusRow('Sprachfunktionen', features.voice ? 'aktiv' : 'aus'),
+      statusRow('Lokale Intelligenz', features.localIntelligence ? 'aktiv' : 'aus', features.localIntelligence ? 'ok' : ''),
+    ];
+    if (settings && settings.baseUrl) rows.push(statusRow('Base-URL', settings.baseUrl));
+
+    box.innerHTML = `<div class="status-list">${rows.join('')}</div>${
+      status.note ? `<p class="hint" style="margin-top:12px">${escapeHtml(status.note)}</p>` : ''
+    }`;
+
+    const insights = data.insights || {};
+    const parts = [];
+    if (typeof insights.totalCommands === 'number') parts.push(statusRow('Befehle gesamt', formatNumber(insights.totalCommands)));
+    if (typeof insights.totalMessages === 'number') parts.push(statusRow('Nachrichten gesamt', formatNumber(insights.totalMessages)));
+    if (typeof insights.uniqueChats === 'number') parts.push(statusRow('Aktive Chats', formatNumber(insights.uniqueChats)));
+    if (Array.isArray(insights.topCommands)) {
+      for (const entry of insights.topCommands.slice(0, 5)) {
+        parts.push(statusRow(entry.name || entry.command || '—', formatNumber(entry.count || entry.uses || 0)));
+      }
+    }
+    insightsBox.innerHTML = parts.length ? `<div class="status-list">${parts.join('')}</div>` : '<div class="empty">Keine Daten.</div>';
+  }
+
+  /* --------------------------- System Manager ---------------------------- */
+
+  function renderSystem() {
+    const data = state.system || {};
+
+    // Module
+    const moduleList = $('moduleList');
+    const moduleHint = $('moduleCountHint');
+    const modules = Array.isArray(data.modules) ? data.modules : [];
+    if (moduleHint) moduleHint.textContent = `${modules.length} Module`;
+    if (moduleList) {
+      if (modules.length === 0) {
+        moduleList.innerHTML = '<div class="empty">Keine Module registriert.</div>';
+      } else {
+        moduleList.innerHTML = modules
+          .map((mod) => {
+            const title = `${escapeHtml(mod.name || mod.id)} <span class="pill ${mod.state === 'running' ? 'on' : 'off'}">${escapeHtml(mod.state || 'unbekannt')}</span>`;
+            const meta = [escapeHtml(mod.id), `v${escapeHtml(mod.version || '—')}`, mod.description ? escapeHtml(mod.description) : '']
+              .filter(Boolean)
+              .join(' · ');
+            return `
+              <div class="item-row">
+                <div class="item-main">
+                  <div class="item-title">${title}</div>
+                  <div class="item-meta">${meta}</div>
+                </div>
+                <div class="item-actions">
+                  <button class="btn btn-small" type="button" data-module-toggle="${escapeHtml(mod.id)}" data-enabled="${mod.state === 'running' ? 'false' : 'true'}">${mod.state === 'running' ? 'Deaktivieren' : 'Aktivieren'}</button>
+                  <button class="btn btn-small" type="button" data-module-reload="${escapeHtml(mod.id)}">Neu laden</button>
+                </div>
+              </div>`;
+          })
+          .join('');
+      }
+    }
+
+    // Backups
+    const backupList = $('backupList');
+    const backups = Array.isArray(data.backups) ? data.backups : [];
+    if (backupList) {
+      if (backups.length === 0) {
+        backupList.innerHTML = '<div class="empty">Keine Backups.</div>';
+      } else {
+        backupList.innerHTML = backups
+          .map((item) => {
+            const meta = [formatDateTime(item.createdAt), formatBytes(item.size)].filter(Boolean).join(' · ');
+            return `<div class="list-item"><div class="body"><div class="title">${escapeHtml(item.name)}</div><div class="meta">${meta}</div></div></div>`;
+          })
+          .join('');
+      }
+    }
+
+    // Datenbankinfo
+    const dbBox = $('databaseInfo');
+    if (dbBox) {
+      const db = data.database || {};
+      const rows = [];
+      if (db.path) rows.push(statusRow('Pfad', db.path));
+      if (typeof db.size === 'number') rows.push(statusRow('Größe', formatBytes(db.size)));
+      if (typeof db.chats === 'number') rows.push(statusRow('Chats', formatNumber(db.chats)));
+      if (typeof db.users === 'number') rows.push(statusRow('Nutzer', formatNumber(db.users)));
+      dbBox.innerHTML = rows.join('');
+    }
+
+    // Diagnose
+    const diagnoseBox = $('diagnoseBox');
+    if (diagnoseBox) {
+      const diagnose = data.diagnose;
+      if (!diagnose) {
+        diagnoseBox.innerHTML = '<div class="empty">Keine Diagnose verfügbar.</div>';
+      } else {
+        const checks = Array.isArray(diagnose.checks) ? diagnose.checks : [];
+        const rows = checks.map((check) =>
+          statusRow(check.name || check.label || '—', check.ok ? 'ok' : check.message || 'Problem', check.ok ? 'ok' : 'err'),
+        );
+        diagnoseBox.innerHTML = rows.length
+          ? `<div class="status-list">${rows.join('')}</div>`
+          : `<pre style="white-space:pre-wrap;font-size:0.8rem">${escapeHtml(JSON.stringify(diagnose, null, 2))}</pre>`;
+      }
+    }
+
+    // Fehler
+    const errorList = $('errorList');
+    const errors = (state.overview && state.overview.errors) || state.errors || [];
+    const errorHint = $('errorCountHint');
+    if (errorHint) errorHint.textContent = `${errors.length} Einträge`;
+    if (errorList) {
+      if (errors.length === 0) {
+        errorList.innerHTML = '<div class="empty">Keine Fehler.</div>';
+      } else {
+        errorList.innerHTML = errors
+          .slice(0, 20)
+          .map((item) => {
+            const title = escapeHtml(item.message || 'Fehler');
+            const meta = [formatDateTime(item.at || item.timestamp), item.source || item.command || ''].filter(Boolean).join(' · ');
+            return `<div class="list-item"><div class="body"><div class="title">${title}</div><div class="meta">${escapeHtml(meta)}</div></div></div>`;
+          })
+          .join('');
+      }
+    }
+
+    // Gruppen-Einstellungen
+    const groupBox = $('groupSettings');
+    if (groupBox) {
+      const groups = state.groups || [];
+      if (groups.length === 0) {
+        groupBox.innerHTML = '<div class="empty">Keine Gruppen bekannt.</div>';
+      } else {
+        groupBox.innerHTML = groups
+          .map((group) => {
+            const settings = group.settings || {};
+            const toggles = Object.entries(settings)
+              .map(
+                ([key, value]) => `
+                <label class="toggle">
+                  <input type="checkbox" data-group-toggle="${escapeHtml(group.jid)}" data-key="${escapeHtml(key)}" ${value ? 'checked' : ''} />
+                  <span class="switch"></span>
+                  <span>${escapeHtml(key)}</span>
+                </label>`,
+              )
+              .join('');
+            return `
+              <div class="group-card">
+                <div class="group-top">
+                  <div class="group-name">${escapeHtml(group.subject || group.jid)}</div>
+                  <div class="group-meta">${formatNumber(group.participants || 0)} Mitglieder</div>
+                </div>
+                <div class="group-toggles">${toggles}</div>
+              </div>`;
+          })
+          .join('');
+      }
+    }
+  }
+
+  async function toggleGroupSetting(chatId, key, enabled, input) {
+    try {
+      if (input) input.closest('.toggle')?.classList.add('saving');
+      await api('/api/settings', { method: 'POST', body: JSON.stringify({ chatId, key, enabled }) });
+      const groups = await api('/api/groups');
+      state.groups = Array.isArray(groups.groups) ? groups.groups : state.groups;
+      if (state.overview) state.overview.groups = state.groups;
+      renderSystem();
+    } catch (error) {
+      if (input) input.checked = !enabled;
+      if (error && error.message !== 'Nicht angemeldet.') toast(error.message, 'err');
+    } finally {
+      if (input) input.closest('.toggle')?.classList.remove('saving');
+    }
+  }
+
+  async function createBackup() {
+    try {
+      await api('/api/system/backup', { method: 'POST', body: '{}' });
+      toast('Backup erstellt', 'ok');
+      await loadViewData('system');
+    } catch (error) {
+      if (error && error.message !== 'Nicht angemeldet.') toast(error.message, 'err');
+    }
+  }
+
+  async function moduleAction(action, id, enabled) {
+    try {
+      if (action === 'toggle') {
+        await api('/api/system/modules/toggle', { method: 'POST', body: JSON.stringify({ id, enabled }) });
+      } else if (action === 'reload') {
+        await api('/api/system/modules/reload', { method: 'POST', body: JSON.stringify({ id }) });
+      }
+      toast('Modul aktualisiert', 'ok');
+      await loadViewData('system');
+    } catch (error) {
+      if (error && error.message !== 'Nicht angemeldet.') toast(error.message, 'err');
+    }
+  }
+
+  /* ------------------------------ Ansichten ------------------------------ */
 
   const VIEW_META = {
-    overview: ['Übersicht', 'Live-Status des Bots'],
-    groups: ['Gruppen', 'Gruppen & Einstellungen verwalten'],
-    commands: ['Befehle', 'Verfügbare Befehle des Bots'],
-    activity: ['Aktivität', 'Letzte Nachrichten & Befehle'],
-    errors: ['Fehler', 'Fehlerprotokoll'],
-    settings: ['Einstellungen', 'Bot, AI Core & Dashboard'],
+    dashboard: ['Dashboard', 'Live-Status des Bots'],
+    commands: ['Command Manager', 'Befehle einsehen und verwalten'],
+    automations: ['Automation Manager', 'Zeitpläne, Regeln und Ereignisse'],
+    ai: ['AI Manager', 'KI-Status und lokale Analyse'],
+    system: ['System Manager', 'Module, Backups, Diagnose und Fehler'],
   };
 
   function switchView(view) {
@@ -887,7 +844,7 @@
     $('viewTitle').textContent = title;
     $('viewSubtitle').textContent = subtitle;
 
-    if (view === 'overview') renderChart();
+    loadViewData(view);
   }
 
   /* ------------------------------- Init ---------------------------------- */
@@ -906,18 +863,48 @@
       button.addEventListener('click', () => switchView(button.dataset.view));
     });
 
-    $('groupSearch').addEventListener('input', (event) => {
-      state.groupFilter = event.target.value;
-      renderGroups();
-    });
-
     $('commandSearch').addEventListener('input', (event) => {
       state.commandFilter = event.target.value;
       renderCommands();
     });
 
-    window.addEventListener('resize', () => {
-      if (state.view === 'overview') renderChart();
+    $('commandCategory').addEventListener('change', (event) => {
+      state.commandCategory = event.target.value;
+      renderCommands();
+    });
+
+    $('commandGrid').addEventListener('click', (event) => {
+      const button = event.target.closest('[data-command-toggle]');
+      if (!button) return;
+      toggleCommand(button.dataset.commandToggle, button.dataset.enabled === 'true');
+    });
+
+    $('automationForm').addEventListener('submit', createAutomation);
+
+    $('automationList').addEventListener('click', (event) => {
+      const toggle = event.target.closest('[data-automation-toggle]');
+      if (toggle) return automationAction('toggle', toggle.dataset.automationToggle, toggle.dataset.enabled === 'true');
+      const run = event.target.closest('[data-automation-run]');
+      if (run) return automationAction('run', run.dataset.automationRun);
+      const del = event.target.closest('[data-automation-delete]');
+      if (del) return automationAction('delete', del.dataset.automationDelete);
+      return undefined;
+    });
+
+    $('createBackupButton').addEventListener('click', createBackup);
+
+    $('moduleList').addEventListener('click', (event) => {
+      const toggle = event.target.closest('[data-module-toggle]');
+      if (toggle) return moduleAction('toggle', toggle.dataset.moduleToggle, toggle.dataset.enabled === 'true');
+      const reload = event.target.closest('[data-module-reload]');
+      if (reload) return moduleAction('reload', reload.dataset.moduleReload);
+      return undefined;
+    });
+
+    $('groupSettings').addEventListener('change', (event) => {
+      const input = event.target.closest('[data-group-toggle]');
+      if (!input) return;
+      toggleGroupSetting(input.dataset.groupToggle, input.dataset.key, input.checked, input);
     });
 
     document.addEventListener('visibilitychange', () => {
@@ -930,14 +917,10 @@
 
   async function init() {
     bindEvents();
-    switchView('overview');
+    switchView('dashboard');
 
     try {
       const response = await fetch('/api/overview', { credentials: 'same-origin' });
-      if (response.status === 401) {
-        showLogin();
-        return;
-      }
       if (!response.ok) {
         showLogin();
         return;

@@ -1,62 +1,44 @@
-# SyrakBot 4.0 – Arbeitsplan (Control Center & AI Core)
+# SyrakBot 5.0 – Entwicklungsplan
 
-## 0. Bestandsaufnahme (erledigt)
-- [x] Repository geklont, Branch `main` (Commit 956bf56), Struktur geprüft
-- [x] `README.md`, `todo.md` (3.2), `CHANGELOG-3.3.md` gelesen
-- [x] 56 Befehlsdateien, 28 lib-Module, 17 Testdateien erfasst
-- [x] Baseline: `npm test` → 339 Tests grün
-- [x] Bestehende Architektur (index.js → handler → commands, Store, AI, Chat-Modus) analysiert
+## Phase 1 – Analyse
+- [x] Repository, 58 Befehle, Handler, Store, Dashboard, AI-Core, Sicherheit analysiert
+- [x] Baseline: 407 Tests grün
+- [x] Login-Bug identifiziert: CSS `display:flex` überschreibt `[hidden]`
+- [x] Fremdes Script in dashboard/index.html identifiziert
 
-## 1. Architektur & Konfiguration
-- [x] `config.js`: Version 4.0.0, Dashboard-Konfiguration, Owner-Profil-Datei, AI-Transkription
-- [x] `package.json`: Version 4.0.0
-- [x] `.env.example` um Dashboard-/AI-/Owner-Profil-Variablen erweitern
-- [x] `.gitignore`: lokale Owner-Profil-Datei ignorieren
+## Phase 2 – Automatisierung
+- [x] lib/automations.js (Engine, Scheduler, Profile, Historie)
+- [x] Befehle: automations, schedule, announce, reminders, workflow, events, reports
 
-## 2. Telemetrie (lib/telemetry.js)
-- [x] Verbindungsstatus, Aktivitäten, Fehlerprotokoll, aktive Gruppen, Verlaufsproben
-- [x] Datenschutz: keine Nachrichteninhalte, keine DM-Nummern, Sanitizing
-- [x] Subscribe/Emit für Live-Updates
+## Phase 3 – Syrak Intelligence
+- [x] lib/intelligence.js (lokal, regelbasiert, ohne AI-Key)
+- [x] Befehle: suggest, diagnose, insights, preferences, aistatus
 
-## 3. AI Core (lib/ai.js + lib/voice.js)
-- [x] `getSettings()` (ohne Secrets), `isTranscriptionConfigured()`, `transcribe()`
-- [x] Sprachnachrichten: Download + Transkription + ehrliche Fehlermeldung
-- [x] Handler: Sprachnachrichten im Chat-Modus analysieren, Kontext nutzen
-- [x] Neuer Befehl `!ai` (Status / Frage / Einstellungen)
+## Phase 4 – Gruppenfunktionen
+- [x] lib/groups.js (Profile, Aktivität, Challenges, Polls, Modlog, Spam)
+- [x] Befehle: groupstats, activity, groupchallenge, competition, polls, modlog, groupconfig, leaderboard
 
-## 4. Owner-Profil (lib/owner-profile.js + commands/owner.js)
-- [x] Konfigurationsdatei `config/owner.json` (Beispiel `config/owner.example.json`)
-- [x] Alle Felder: Name, Rolle, Über mich, Interessen, Kenntnisse, Projekte, aktuelle Arbeit, Vision, Kontakt (nur explizit)
-- [x] `!owner`: Profil + bestehende Kontaktkarte, keine erfundenen Daten, keine Auto-Telefonnummern
-- [x] Bestehende Owner-Rechte unverändert
+## Phase 5 – Game Center
+- [x] lib/gamecenter.js (Quiz, Trivia, Daily, RPS, Dice, Achievements, Season)
+- [x] Befehle: quiz, trivia, challenge, achievements, badges, season, gamecenter
 
-## 5. Control Center (lib/dashboard/server.js + dashboard/)
-- [x] HTTP-Server nur mit Node-Bordmitteln, Token-Auth, Rate-Limit, Security-Header
-- [x] API: overview, groups, commands, activity, errors, settings (GET/POST), stream (SSE), health
-- [x] Einstellungen verwalten (Gruppen-Toggles, persistiert im Store)
-- [x] Frontend: Dark-Mode, Animationen, responsiv, Login, Live-Updates
-- [x] index.js: Server starten/stoppen, Gruppenliste aktualisieren, Verbindungsstatus melden
-- [x] Neuer Befehl `!dashboard` (nur Owner, ohne Token)
+## Phase 6 – Control Center 2.0
+- [x] Login-Bug beheben, Script entfernen
+- [x] APIs: Command/Automation/AI/System Manager
+- [x] Frontend: neue Views, Dark-Theme, responsive
 
-## 6. Tests
-- [x] `test/telemetry.test.js`
-- [x] `test/owner-profile.test.js`
-- [x] `test/ai-core.test.js`
-- [x] `test/voice.test.js`
-- [x] `test/dashboard.test.js`
-- [x] Alle bestehenden Tests weiter grün
+## Phase 7 – Modulsystem
+- [x] lib/modules.js (Registry, Abhängigkeiten, Reload, Isolation)
+- [x] modules/ Erweiterungsschnittstelle + Beispielmodul
+- [x] Befehl: modules
 
-## 7. Qualitätssicherung
-- [x] `npm test`
-- [x] `npm run check`
-- [x] `npm run commands`
-- [x] `npm audit`
-- [x] Fehler beheben
+## Phase 8 – Sicherheit
+- [x] lib/backup.js (sichere Backups) + Befehl backup
+- [x] Rechte, Validierung, Rate-Limit, Modlog-Transparenz prüfen
 
-## 8. Dokumentation & Abschluss
-- [x] `CHANGELOG-4.0.md`
-- [x] `ABSCHLUSSBERICHT-4.0.md`
-- [x] `README.md` aktualisieren
-- [x] `docs/DASHBOARD.md`
-- [x] `docs/OWNER-PROFILE.md`
-- [x] Branch pushen, PR erstellen, Ergebnis liefern
+## Phase 9/10 – Qualität & Release
+- [x] Handler/Index-Integration
+- [x] Tests für alle neuen Funktionen (141 neue Tests, gesamt 548 grün)
+- [x] npm test, npm run check, npm audit (548/548, 131 Dateien, 0 Schwachstellen)
+- [x] CHANGELOG-5.0.md + ABSCHLUSSBERICHT-5.0.md
+- [x] Version 5.0.0, Branch feature/syrakbot-5.0, PR

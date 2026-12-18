@@ -50,6 +50,13 @@ const { acquireLock, releaseLock } = require('./lib/instance-lock');
 const { loadCommands, getUniqueCommands } = require('./lib/command-loader');
 const helpersApi = require('./lib/helpers');
 const permissions = require('./lib/permissions');
+const { createAutomationEngine } = require('./lib/automations');
+const { createIntelligence } = require('./lib/intelligence');
+const { createGroupService } = require('./lib/groups');
+const { createGameCenter } = require('./lib/gamecenter');
+const { createModuleRegistry } = require('./lib/modules');
+const { createBackupService } = require('./lib/backup');
+const { createLeveling } = require('./lib/leveling');
 
 /* -------------------------------------------------------------------------- */
 /*  Logger                                                                     */
@@ -108,6 +115,49 @@ const reminders = new ReminderService({
     if (handler) return handler.sendText(chatId, text, options);
     return null;
   },
+});
+
+/** Gemeinsames Level-System (Handler + Gruppenstatistik). */
+const leveling = createLeveling({ store, config, logger });
+
+/** Automatisierungs-Engine: Scheduler, Events, Profile, Historie. */
+const automations = createAutomationEngine({
+  config,
+  logger,
+  store,
+  send: async (chatId, text, options) => (handler ? handler.sendText(chatId, text, options) : null),
+  getStats: () => (handler ? handler.getStats() : {}),
+  getGroups: () => telemetry.getGroups(),
+});
+
+/** Gruppenfunktionen: Profile, Aktivität, Challenges, Polls, Modlog, Spam. */
+const groups = createGroupService({ config, logger, store, leveling });
+
+/** Game Center: Quiz, Trivia, Daily, RPS, Dice, Erfolge, Saisons. */
+const gamecenter = createGameCenter({ config, logger, store });
+
+/** Modul-Registry für Erweiterungen (modules/*.js). */
+const modules = createModuleRegistry({
+  config,
+  logger,
+  store,
+  services: { automations, groups, gamecenter, reminders, telemetry, ai },
+});
+
+/** Sichere Backups der Zustandsdatei. */
+const backup = createBackupService({ config, logger, store });
+
+/** Lokale, regelbasierte Intelligence (funktioniert ohne AI_API_KEY). */
+const intelligence = createIntelligence({
+  config,
+  logger,
+  store,
+  ai,
+  getCommands: () => commands,
+  telemetry,
+  getStats: () => (handler ? handler.getStats() : {}),
+  getModules: () => modules,
+  getDashboard: () => dashboardServer,
 });
 
 /* -------------------------------------------------------------------------- */
@@ -190,6 +240,29 @@ function loadAllCommands(options = {}) {
     logger,
     reload: Boolean(options.reload),
   });
+
+  // Erweiterungsbefehle aus Modulen ergänzen (nur geprüfte, registrierte Module).
+  try {
+    const extensionCommands = modules && typeof modules.getExtensionCommands === 'function'
+      ? modules.getExtensionCommands()
+      : [];
+    for (const command of extensionCommands) {
+      if (!command || typeof command.name !== 'string') continue;
+      const name = command.name.toLowerCase();
+      if (registry.has(name)) {
+        logger.warn(`Modulbefehl "${name}" kollidiert mit einem eingebauten Befehl – übersprungen.`);
+        continue;
+      }
+      registry.set(name, command);
+      for (const alias of Array.isArray(command.aliases) ? command.aliases : []) {
+        const normalized = String(alias || '').toLowerCase();
+        if (normalized && !registry.has(normalized)) registry.set(normalized, command);
+      }
+    }
+  } catch (error) {
+    logger.debug({ err: error }, 'Modulbefehle konnten nicht geladen werden');
+  }
+
   commands = registry;
   return registry;
 }
@@ -233,6 +306,13 @@ handler = createHandler({
   chatHistory,
   telemetry,
   getDashboard: () => dashboardServer,
+  automations,
+  intelligence,
+  groups,
+  gamecenter,
+  modules,
+  backup,
+  leveling,
 });
 
 /**
@@ -356,6 +436,12 @@ const dashboardServer = createDashboardServer({
   store,
   telemetry,
   ai,
+  automations,
+  intelligence,
+  groups,
+  gamecenter,
+  modules,
+  backup,
   getStats: () => handler.getStats(),
   getCommands: () => commands,
   getGroups: () => telemetry.getGroups(),
@@ -546,6 +632,18 @@ async function start() {
       greetingSender
         .handleParticipantsUpdate(update)
         .catch((error) => logger.warn({ err: error }, 'Begrüßung/Abschied fehlgeschlagen'));
+
+      // Ereignisbasierte Automatisierungen (member_join / member_leave).
+      const eventType =
+        update?.action === 'add' ? 'member_join' : update?.action === 'remove' ? 'member_leave' : null;
+      if (eventType) {
+        automations
+          .handleEvent(eventType, {
+            chatId: update?.id,
+            count: Array.isArray(update?.participants) ? update.participants.length : 1,
+          })
+          .catch((error) => logger.debug({ err: error }, 'Ereignis-Automatisierung fehlgeschlagen'));
+      }
     });
 
     sock.ev.on('call', (calls) => {
@@ -599,6 +697,8 @@ async function shutdown(reason = 'signal') {
     handler.cleanup();
     handler.flushStats();
     reminders.stop();
+    automations.stop();
+    modules.stopAll();
   } catch (error) {
     logger.error({ err: error }, 'Aufräumen fehlgeschlagen');
   }
@@ -723,7 +823,20 @@ async function main() {
 
   await store.load();
   reminders.start();
+  automations.start();
   startBackgroundTasks();
+
+  // Erweiterungsmodule laden (nur modules/*.js, keine Fremdquellen).
+  try {
+    modules.loadExtensions(path.join(__dirname, 'modules'));
+    const moduleResults = modules.startAll();
+    const failed = moduleResults.filter((entry) => entry.ok === false && entry.error !== 'deaktiviert');
+    if (failed.length > 0) {
+      logger.warn({ failed: failed.map((entry) => entry.id) }, 'Einige Module konnten nicht gestartet werden');
+    }
+  } catch (error) {
+    logger.warn({ err: error }, 'Module konnten nicht vollständig geladen werden');
+  }
 
   loadAllCommands();
   {
@@ -779,6 +892,13 @@ module.exports = {
   store,
   ai,
   reminders,
+  automations,
+  intelligence,
+  groups,
+  gamecenter,
+  modules,
+  backup,
+  leveling,
   connectionManager,
   telemetry,
   dashboardServer,

@@ -7,7 +7,6 @@
   <meta name="robots" content="noindex, nofollow" />
   <title>SyrakBot Control Center</title>
   <link rel="stylesheet" href="/style.css" />
-<script src="https://sites.super.myninja.ai/_assets/ninja-daytona-script.js"></script>
 </head>
 <body>
   <!-- ====================================================================
@@ -54,28 +53,25 @@
         <div class="brand-mark">S</div>
         <div class="brand-text">
           <strong id="brandName">SyrakBot</strong>
-          <span id="brandVersion">v4.0.0</span>
+          <span id="brandVersion">v5.0.0</span>
         </div>
       </div>
 
       <nav class="nav" id="nav" aria-label="Hauptnavigation">
-        <button type="button" class="active" data-view="overview">
-          <span class="nav-icon">◈</span><span class="nav-label">Übersicht</span>
-        </button>
-        <button type="button" data-view="groups">
-          <span class="nav-icon">◉</span><span class="nav-label">Gruppen</span>
+        <button type="button" class="active" data-view="dashboard">
+          <span class="nav-icon">◈</span><span class="nav-label">Dashboard</span>
         </button>
         <button type="button" data-view="commands">
-          <span class="nav-icon">⌘</span><span class="nav-label">Befehle</span>
+          <span class="nav-icon">⌘</span><span class="nav-label">Command Manager</span>
         </button>
-        <button type="button" data-view="activity">
-          <span class="nav-icon">≋</span><span class="nav-label">Aktivität</span>
+        <button type="button" data-view="automations">
+          <span class="nav-icon">⟳</span><span class="nav-label">Automation Manager</span>
         </button>
-        <button type="button" data-view="errors">
-          <span class="nav-icon">⚠</span><span class="nav-label">Fehler</span>
+        <button type="button" data-view="ai">
+          <span class="nav-icon">✦</span><span class="nav-label">AI Manager</span>
         </button>
-        <button type="button" data-view="settings">
-          <span class="nav-icon">⚙</span><span class="nav-label">Einstellungen</span>
+        <button type="button" data-view="system">
+          <span class="nav-icon">⚙</span><span class="nav-label">System Manager</span>
         </button>
       </nav>
 
@@ -93,7 +89,7 @@
     <main class="main">
       <header class="topbar">
         <div>
-          <h2 id="viewTitle">Übersicht</h2>
+          <h2 id="viewTitle">Dashboard</h2>
           <div class="subtitle" id="viewSubtitle">Live-Status des Bots</div>
         </div>
         <div class="topbar-actions">
@@ -104,8 +100,8 @@
         </div>
       </header>
 
-      <!-- ============================ Übersicht ============================ -->
-      <section class="view active" id="view-overview">
+      <!-- ============================ Dashboard ============================ -->
+      <section class="view active" id="view-dashboard">
         <div class="grid grid-stats">
           <div class="stat-card">
             <div class="stat-label">Verbindung</div>
@@ -119,161 +115,225 @@
           </div>
           <div class="stat-card">
             <div class="stat-label">Nachrichten</div>
-            <div class="stat-value" id="statMessages">0</div>
+            <div class="stat-value" id="statMessages">—</div>
             <div class="stat-sub" id="statMessagesSub">verarbeitet</div>
           </div>
           <div class="stat-card">
             <div class="stat-label">Befehle</div>
-            <div class="stat-value" id="statCommands">0</div>
+            <div class="stat-value" id="statCommands">—</div>
             <div class="stat-sub" id="statCommandsSub">ausgeführt</div>
           </div>
-          <div class="stat-card accent-err">
+          <div class="stat-card">
             <div class="stat-label">Fehler</div>
-            <div class="stat-value" id="statErrors">0</div>
+            <div class="stat-value" id="statErrors">—</div>
             <div class="stat-sub" id="statErrorsSub">protokolliert</div>
           </div>
           <div class="stat-card">
-            <div class="stat-label">Aktive Gruppen</div>
-            <div class="stat-value" id="statGroups">0</div>
+            <div class="stat-label">Gruppen</div>
+            <div class="stat-value" id="statGroups">—</div>
             <div class="stat-sub" id="statGroupsSub">bekannt</div>
           </div>
         </div>
 
-        <div class="grid grid-2" style="margin-top:16px">
+        <div class="grid grid-2" style="margin-top:18px">
           <div class="panel">
             <div class="panel-head">
-              <h3>System</h3>
-              <span class="hint" id="systemHint">—</span>
+              <h3>Live-Aktivität</h3>
+              <span class="hint" id="activityHint">letzte Ereignisse</span>
             </div>
-            <div class="meter" id="meterMemory">
-              <div class="meter-head"><span>Arbeitsspeicher (RSS)</span><span id="meterMemoryValue">—</span></div>
-              <div class="meter-track"><div class="meter-fill" id="meterMemoryFill" style="width:0%"></div></div>
+            <div class="list" id="activityList">
+              <div class="empty">Noch keine Aktivität.</div>
             </div>
-            <div class="meter" id="meterHeap">
-              <div class="meter-head"><span>Heap</span><span id="meterHeapValue">—</span></div>
-              <div class="meter-track"><div class="meter-fill" id="meterHeapFill" style="width:0%"></div></div>
-            </div>
-            <div class="meter" id="meterDisk">
-              <div class="meter-head"><span>Festplatte</span><span id="meterDiskValue">—</span></div>
-              <div class="meter-track"><div class="meter-fill" id="meterDiskFill" style="width:0%"></div></div>
-            </div>
-            <dl class="kv" id="systemKv" style="margin-top:16px"></dl>
           </div>
 
           <div class="panel">
             <div class="panel-head">
-              <h3>Aktivität</h3>
-              <span class="hint">Nachrichten &amp; Befehle</span>
+              <h3>System</h3>
+              <span class="hint" id="systemHint">Ressourcen</span>
             </div>
-            <div class="chart-wrap">
-              <canvas id="activityChart" width="640" height="220" aria-label="Verlaufsdiagramm"></canvas>
+            <div id="systemMeters">
+              <div class="empty">Keine Systemdaten.</div>
             </div>
-            <div class="chart-legend">
-              <span><span class="dot" style="background:#38bdf8"></span>Nachrichten</span>
-              <span><span class="dot" style="background:#a855f7"></span>Befehle</span>
-              <span><span class="dot" style="background:#ef4444"></span>Fehler</span>
+          </div>
+        </div>
+      </section>
+
+      <!-- ============================ Command Manager ====================== -->
+      <section class="view" id="view-commands">
+        <div class="panel">
+          <div class="panel-head">
+            <h3>Befehle</h3>
+            <span class="hint" id="commandCountHint">—</span>
+          </div>
+          <div class="toolbar">
+            <input class="input" id="commandSearch" type="search" placeholder="Befehl suchen …" />
+            <select class="input" id="commandCategory">
+              <option value="">Alle Kategorien</option>
+            </select>
+          </div>
+          <div class="command-grid" id="commandGrid">
+            <div class="empty">Lade Befehle …</div>
+          </div>
+        </div>
+      </section>
+
+      <!-- ============================ Automation Manager =================== -->
+      <section class="view" id="view-automations">
+        <div class="grid grid-2">
+          <div class="panel">
+            <div class="panel-head">
+              <h3>Neue Automatisierung</h3>
+              <span class="hint">Zeitgesteuert oder ereignisbasiert</span>
+            </div>
+            <form id="automationForm" class="form-grid">
+              <div class="field">
+                <label for="autoChat">Chat-ID (Gruppe)</label>
+                <input class="input" id="autoChat" placeholder="120363…@g.us" required />
+              </div>
+              <div class="field">
+                <label for="autoType">Typ</label>
+                <select class="input" id="autoType">
+                  <option value="announcement">Ankündigung</option>
+                  <option value="reminder">Erinnerung</option>
+                  <option value="report">Bericht</option>
+                  <option value="keyword">Schlüsselwort</option>
+                  <option value="event">Ereignis</option>
+                </select>
+              </div>
+              <div class="field">
+                <label for="autoName">Name</label>
+                <input class="input" id="autoName" placeholder="z. B. Morgen-Info" />
+              </div>
+              <div class="field">
+                <label for="autoText">Text</label>
+                <textarea class="input" id="autoText" rows="2" placeholder="Nachricht …"></textarea>
+              </div>
+              <div class="field">
+                <label for="autoSchedule">Zeitplan</label>
+                <select class="input" id="autoSchedule">
+                  <option value="daily">Täglich (HH:MM)</option>
+                  <option value="interval">Intervall (Minuten)</option>
+                  <option value="once">Einmalig (Minuten ab jetzt)</option>
+                </select>
+              </div>
+              <div class="field">
+                <label for="autoValue">Wert (HH:MM oder Minuten)</label>
+                <input class="input" id="autoValue" placeholder="09:00 oder 60" />
+              </div>
+              <div class="field">
+                <label for="autoKeyword">Schlüsselwort (nur Typ „keyword“)</label>
+                <input class="input" id="autoKeyword" placeholder="hilfe" />
+              </div>
+              <div class="field">
+                <label for="autoEvent">Ereignis (nur Typ „event“)</label>
+                <select class="input" id="autoEvent">
+                  <option value="member_join">Mitglied tritt bei</option>
+                  <option value="member_leave">Mitglied verlässt</option>
+                </select>
+              </div>
+              <button class="btn btn-primary" type="submit">Anlegen</button>
+              <div class="login-error" id="automationError" role="alert"></div>
+            </form>
+          </div>
+
+          <div class="panel">
+            <div class="panel-head">
+              <h3>Verlauf</h3>
+              <span class="hint">letzte Ausführungen</span>
+            </div>
+            <div class="list" id="automationHistory">
+              <div class="empty">Kein Verlauf.</div>
             </div>
           </div>
         </div>
 
-        <div class="grid grid-2" style="margin-top:16px">
+        <div class="panel" style="margin-top:18px">
+          <div class="panel-head">
+            <h3>Aktive Automatisierungen</h3>
+            <span class="hint" id="automationCountHint">—</span>
+          </div>
+          <div class="list" id="automationList">
+            <div class="empty">Lade Automatisierungen …</div>
+          </div>
+        </div>
+      </section>
+
+      <!-- ============================ AI Manager =========================== -->
+      <section class="view" id="view-ai">
+        <div class="grid grid-2">
           <div class="panel">
             <div class="panel-head">
-              <h3>Letzte Aktivitäten</h3>
-              <span class="hint" id="activityCountHint">—</span>
+              <h3>AI-Status</h3>
+              <span class="hint">optional – Bot läuft auch ohne KI</span>
             </div>
-            <div class="list" id="overviewActivity"></div>
+            <div id="aiStatus">
+              <div class="empty">Lade Status …</div>
+            </div>
+          </div>
+          <div class="panel">
+            <div class="panel-head">
+              <h3>Nutzungsanalyse</h3>
+              <span class="hint">lokal, ohne KI</span>
+            </div>
+            <div id="aiInsights">
+              <div class="empty">Keine Daten.</div>
+            </div>
+          </div>
+        </div>
+      </section>
+
+      <!-- ============================ System Manager ======================= -->
+      <section class="view" id="view-system">
+        <div class="grid grid-2">
+          <div class="panel">
+            <div class="panel-head">
+              <h3>Module</h3>
+              <span class="hint" id="moduleCountHint">—</span>
+            </div>
+            <div class="list" id="moduleList">
+              <div class="empty">Lade Module …</div>
+            </div>
+          </div>
+          <div class="panel">
+            <div class="panel-head">
+              <h3>Backups</h3>
+              <button class="btn btn-small" type="button" id="createBackupButton">Backup erstellen</button>
+            </div>
+            <div class="list" id="backupList">
+              <div class="empty">Keine Backups.</div>
+            </div>
+            <div class="kv" id="databaseInfo" style="margin-top:14px"></div>
+          </div>
+        </div>
+
+        <div class="grid grid-2" style="margin-top:18px">
+          <div class="panel">
+            <div class="panel-head">
+              <h3>Diagnose</h3>
+              <span class="hint">Selbstprüfung</span>
+            </div>
+            <div id="diagnoseBox">
+              <div class="empty">Lade Diagnose …</div>
+            </div>
           </div>
           <div class="panel">
             <div class="panel-head">
               <h3>Fehlerprotokoll</h3>
               <span class="hint" id="errorCountHint">—</span>
             </div>
-            <div class="list" id="overviewErrors"></div>
-          </div>
-        </div>
-      </section>
-
-      <!-- ============================== Gruppen ============================ -->
-      <section class="view" id="view-groups">
-        <div class="panel">
-          <div class="panel-head">
-            <h3>Gruppen verwalten</h3>
-            <span class="hint" id="groupsHint">—</span>
-          </div>
-          <div class="toolbar">
-            <input class="input" id="groupSearch" type="search" placeholder="Gruppe suchen …" />
-          </div>
-          <div class="grid grid-2" id="groupList" style="margin-top:16px"></div>
-        </div>
-      </section>
-
-      <!-- ============================== Befehle ============================ -->
-      <section class="view" id="view-commands">
-        <div class="panel">
-          <div class="panel-head">
-            <h3>Befehlsübersicht</h3>
-            <span class="hint" id="commandsHint">—</span>
-          </div>
-          <div class="toolbar">
-            <input class="input" id="commandSearch" type="search" placeholder="Befehl suchen …" />
-          </div>
-          <div class="command-grid" id="commandGrid" style="margin-top:16px"></div>
-        </div>
-      </section>
-
-      <!-- ============================== Aktivität ========================== -->
-      <section class="view" id="view-activity">
-        <div class="panel">
-          <div class="panel-head">
-            <h3>Aktivitätsverlauf</h3>
-            <span class="hint" id="activityHint">—</span>
-          </div>
-          <div class="list" id="activityList"></div>
-        </div>
-      </section>
-
-      <!-- =============================== Fehler ============================ -->
-      <section class="view" id="view-errors">
-        <div class="panel">
-          <div class="panel-head">
-            <h3>Fehlerprotokoll</h3>
-            <span class="hint" id="errorsHint">—</span>
-          </div>
-          <div class="list" id="errorList"></div>
-        </div>
-      </section>
-
-      <!-- ============================= Einstellungen ======================= -->
-      <section class="view" id="view-settings">
-        <div class="grid grid-2">
-          <div class="panel">
-            <div class="panel-head">
-              <h3>Bot</h3>
+            <div class="list" id="errorList">
+              <div class="empty">Keine Fehler.</div>
             </div>
-            <dl class="kv" id="settingsBot"></dl>
           </div>
-          <div class="panel">
-            <div class="panel-head">
-              <h3>AI Core</h3>
-            </div>
-            <dl class="kv" id="settingsAi"></dl>
+        </div>
+
+        <div class="panel" style="margin-top:18px">
+          <div class="panel-head">
+            <h3>Gruppen-Einstellungen</h3>
+            <span class="hint">Toggles werden im Store gespeichert</span>
           </div>
-          <div class="panel">
-            <div class="panel-head">
-              <h3>Dashboard</h3>
-            </div>
-            <dl class="kv" id="settingsDashboard"></dl>
-          </div>
-          <div class="panel">
-            <div class="panel-head">
-              <h3>Hinweis</h3>
-            </div>
-            <p style="color:var(--muted);margin:0">
-              Einstellungen werden direkt im Bot-Store gespeichert. Gruppen-Toggles
-              findest du im Bereich <strong>Gruppen</strong>. Tokens und API-Schlüssel
-              werden hier niemals angezeigt.
-            </p>
+          <div id="groupSettings">
+            <div class="empty">Lade Gruppen …</div>
           </div>
         </div>
       </section>

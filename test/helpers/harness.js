@@ -29,6 +29,13 @@ const { loadCommands } = require('../../lib/command-loader');
 const { ReminderService } = require('../../lib/reminders');
 const { ConversationHistory } = require('../../lib/chat-mode');
 const { createAi } = require('../../lib/ai');
+const { createAutomationEngine } = require('../../lib/automations');
+const { createIntelligence } = require('../../lib/intelligence');
+const { createGroupService } = require('../../lib/groups');
+const { createGameCenter } = require('../../lib/gamecenter');
+const { createModuleRegistry } = require('../../lib/modules');
+const { createBackupService } = require('../../lib/backup');
+const { createLeveling } = require('../../lib/leveling');
 
 const COMMANDS_DIR = path.join(__dirname, '..', '..', 'commands');
 
@@ -222,6 +229,12 @@ function createHarness(options = {}) {
   const tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), 'syrak-test-'));
   const stateFile = path.join(tmpDir, 'state.json');
 
+  // Dienste wie der Backup-Dienst leiten ihr Datenverzeichnis von
+  // config.stateFile ab – deshalb muss auch die Konfiguration auf das
+  // temporäre Verzeichnis zeigen (sonst schreiben Tests in data/backups).
+  original.stateFile = config.stateFile;
+  config.stateFile = stateFile;
+
   const store = new Store(stateFile, { logger: silentLogger, saveDelayMs: 0 });
   store.load();
 
@@ -238,6 +251,40 @@ function createHarness(options = {}) {
   const socket = createFakeSocket();
   if (groupMetadata) socket.__groupMetadata = groupMetadata;
 
+  /* ---- 5.0-Dienste --------------------------------------------------- */
+  const leveling = createLeveling({ store, config, logger: silentLogger });
+  let handlerRef = null;
+
+  const automations = createAutomationEngine({
+    config,
+    logger: silentLogger,
+    store,
+    send: async (chatId, text, sendOptions) => (handlerRef ? handlerRef.sendText(chatId, text, sendOptions) : null),
+    getStats: () => (handlerRef ? handlerRef.getStats() : {}),
+    getGroups: () => [],
+  });
+
+  const groups = createGroupService({ config, logger: silentLogger, store, leveling });
+  const gamecenter = createGameCenter({ config, logger: silentLogger, store });
+  const modules = createModuleRegistry({
+    config,
+    logger: silentLogger,
+    store,
+    services: { automations, groups, gamecenter, ai: aiInstance },
+  });
+  const backup = createBackupService({ config, logger: silentLogger, store });
+  const intelligence = createIntelligence({
+    config,
+    logger: silentLogger,
+    store,
+    ai: aiInstance,
+    getCommands: () => registry,
+    telemetry: null,
+    getStats: () => (handlerRef ? handlerRef.getStats() : {}),
+    getModules: () => modules,
+    getDashboard: () => null,
+  });
+
   /* ---- Handler ------------------------------------------------------- */
   const handler = createHandler({
     config,
@@ -250,8 +297,16 @@ function createHarness(options = {}) {
     invalidateGroupCache: () => {},
     getSocket: () => socket,
     chatHistory,
+    automations,
+    intelligence,
+    groups,
+    gamecenter,
+    modules,
+    backup,
+    leveling,
   });
 
+  handlerRef = handler;
   handler.setSocket(socket);
   handler.setBotJids([BOT_JID]);
 
@@ -273,6 +328,13 @@ function createHarness(options = {}) {
     reminders,
     chatHistory,
     ai: aiInstance,
+    automations,
+    intelligence,
+    groups,
+    gamecenter,
+    modules,
+    backup,
+    leveling,
     tmpDir,
     stateFile,
 
@@ -344,6 +406,16 @@ function createHarness(options = {}) {
       }
       try {
         reminders.stop();
+      } catch {
+        /* ignorieren */
+      }
+      try {
+        automations.stop();
+      } catch {
+        /* ignorieren */
+      }
+      try {
+        modules.stopAll();
       } catch {
         /* ignorieren */
       }
