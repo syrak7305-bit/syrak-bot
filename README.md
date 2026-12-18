@@ -1,4 +1,4 @@
-# SyrakBot 3.2 🤖
+# SyrakBot 4.0 🤖
 
 Ein modularer, stabiler WhatsApp-Gruppenbot auf Basis von
 [`@whiskeysockets/baileys`](https://github.com/WhiskeySockets/Baileys) – gebaut für den
@@ -11,6 +11,19 @@ Abstürze werden abgefangen, die Session bleibt über Neustarts hinweg erhalten 
 optionaler **KI-Chatmodus** erlaubt natürliche Gespräche, ohne dass der Bot ungefragt
 auf jede Nachricht antwortet.
 
+> **Neu in 4.0 – Control Center & AI Core:**
+> - **Syrak Control Center:** eigenes Web-Dashboard mit Live-Daten (Verbindungsstatus,
+>   Uptime, Nachrichten, Befehle, Fehler, Gruppen, Systemlast, Aktivitäten), Token-Login,
+>   Live-Updates per SSE, responsivem Dark-Mode-Design und Gruppen-Einstellungen zum
+>   Umschalten. Siehe [`docs/DASHBOARD.md`](docs/DASHBOARD.md).
+> - **Syrak AI Core:** erweiterte KI-Schnittstelle mit Status ohne Secrets,
+>   Sprachnachrichten-Transkription (optional), ehrlichen Fehlermeldungen und dem Befehl
+>   `!ai`. Ohne API-Key bleibt der Bot voll funktionsfähig.
+> - **Owner-Profil:** `!owner` zeigt ein konfigurierbares Profil aus `config/owner.json`
+>   (Rolle, Über mich, Interessen, Kenntnisse, Projekte, Vision, Kontakt nur wenn
+>   konfiguriert). Siehe [`docs/OWNER-PROFILE.md`](docs/OWNER-PROFILE.md).
+> - **58 Befehle**, **407 automatisierte Tests**.
+>
 > **Neu in 3.2:** **48 Befehle** statt 32, **300 automatisierte Tests**.
 > Der entscheidende Fehler ist behoben: `index.js` hat den Socket als erstes
 > Argument an `handler.handleMessage()` übergeben – der Handler bekam dadurch
@@ -40,7 +53,7 @@ auf jede Nachricht antwortet.
 
 ## Inhaltsverzeichnis
 
-1. [Was ist neu in 3.2](#was-ist-neu-in-32)
+1. [Was ist neu in 4.0](#was-ist-neu-in-40)
 2. [Features](#features)
 3. [Voraussetzungen](#voraussetzungen)
 4. [Projektstruktur](#projektstruktur)
@@ -48,15 +61,18 @@ auf jede Nachricht antwortet.
 6. [Konfiguration](#konfiguration)
 7. [Erster Start & QR-Login](#erster-start--qr-login)
 8. [24/7-Betrieb mit PM2](#247-betrieb-mit-pm2)
-9. [Befehle](#befehle)
-10. [Chat-Modus (KI)](#chat-modus-ki)
-11. [KI-Anbieter einrichten](#ki-anbieter-einrichten)
-12. [Einen neuen Command erstellen](#einen-neuen-command-erstellen)
-13. [Tests](#tests)
-14. [Stabilität & Reconnect-Logik](#stabilität--reconnect-logik)
-15. [Sicherheit](#sicherheit)
-16. [Troubleshooting](#troubleshooting)
-17. [Lizenz](#lizenz)
+9. [Control Center (Dashboard)](#control-center-dashboard)
+10. [Befehle](#befehle)
+11. [Chat-Modus (KI)](#chat-modus-ki)
+12. [Syrak AI Core](#syrak-ai-core)
+13. [Owner-Profil](#owner-profil)
+14. [KI-Anbieter einrichten](#ki-anbieter-einrichten)
+15. [Einen neuen Command erstellen](#einen-neuen-command-erstellen)
+16. [Tests](#tests)
+17. [Stabilität & Reconnect-Logik](#stabilität--reconnect-logik)
+18. [Sicherheit](#sicherheit)
+19. [Troubleshooting](#troubleshooting)
+20. [Lizenz](#lizenz)
 
 ---
 
@@ -134,6 +150,10 @@ umgestellt und um Fehlerbehandlung ergänzt.
 
 ## Features
 
+- **Syrak Control Center:** Web-Dashboard mit Live-Daten, Token-Login und Gruppen-Einstellungen
+- **Syrak AI Core:** optionale KI mit Sprachnachrichten-Transkription und ehrlichen Fehlern
+- **Konfigurierbares Owner-Profil** über `config/owner.json`
+
 - **Modulare Commands** – jeder Befehl liegt in einer eigenen Datei unter `commands/`,
   wird beim Start automatisch geladen, validiert und bei Namenskonflikten abgelehnt.
 - **Rechte-System pro Befehl** – Owner, Gruppen-Admin, „Bot muss Admin sein“ und
@@ -188,11 +208,11 @@ syrak-bot/
 ├── config.js                # zentrale Konfiguration (liest .env, validiert Werte)
 ├── ecosystem.config.js      # PM2-Konfiguration für 24/7-Betrieb
 ├── package.json
-├── .env.example             # Vorlage für alle 57 Umgebungsvariablen
+├── .env.example             # Vorlage für alle Umgebungsvariablen
 ├── DEPLOYMENT.md            # Schritt-für-Schritt-Anleitung für Ubuntu + PM2
 ├── README.md                # Diese Datei
 │
-├── lib/                     # 23 Module – die eigentliche Logik
+├── lib/                     # 27 Module – die eigentliche Logik
 │   ├── env.js               # .env-Lader (ohne dotenv-Abhängigkeit)
 │   ├── logger.js            # pino-Logger mit Redaction
 │   ├── http.js              # fetch-Wrapper mit Timeout/Fehlerbehandlung
@@ -207,6 +227,11 @@ syrak-bot/
 │   ├── rate-limit.js        # Cooldown + Sliding-Window-Limiter
 │   ├── store.js             # atomare JSON-Persistenz
 │   ├── ai.js                # KI-Schnittstelle (OpenAI-kompatibel)
+│   ├── voice.js             # Sprachnachrichten: Download + Transkription
+│   ├── telemetry.js         # Live-Telemetrie für das Control Center
+│   ├── owner-profile.js     # Owner-Profil (config/owner.json)
+│   ├── dashboard/
+│   │   └── server.js        # HTTP-Server, API, SSE, Auth (Node-Bordmittel)
 │   ├── chat-mode.js         # Trigger-Erkennung + Gesprächsverlauf
 │   ├── reminders.js         # Erinnerungsdienst
 │   ├── instance-lock.js     # PID-Lock gegen Doppelstart
@@ -217,12 +242,15 @@ syrak-bot/
 │   ├── greetings.js         # Begrüßung/Abschied bei Gruppenereignissen
 │   └── handler.js           # zentrale Nachrichtenverarbeitung
 │
-├── commands/                # 48 Befehle, je eine Datei
+├── commands/                # 58 Befehle, je eine Datei
+├── dashboard/               # Control-Center-Frontend (HTML/CSS/JS)
+├── config/                  # owner.example.json (owner.json ist lokal/ignoriert)
+├── docs/                    # DASHBOARD.md, OWNER-PROFILE.md
 ├── scripts/
 │   ├── check.js             # Syntaxprüfung aller JS-Dateien
 │   └── dump-commands.js     # Entwicklerhilfe: Befehlsliste ausgeben
 │
-├── test/                    # 14 Test-Suites, 300 Tests
+├── test/                    # 20 Test-Suites, 407 Tests
 │   ├── helpers/harness.js   # Testumgebung mit Fake-Socket
 │   ├── legacy-commands.test.js
 │   ├── new-commands.test.js
@@ -237,7 +265,11 @@ syrak-bot/
 │   ├── reconnect.test.js
 │   ├── qr.test.js
 │   ├── session.test.js
-│   └── own-messages.test.js
+│   ├── own-messages.test.js
+│   ├── telemetry.test.js
+│   ├── owner-profile.test.js
+│   ├── ai-core.test.js
+│   └── dashboard.test.js
 │
 ├── auth_info/               # WhatsApp-Session (NIE committen – in .gitignore)
 ├── data/                    # Laufzeitdaten: state.json, bot.lock (in .gitignore)
@@ -516,6 +548,7 @@ muss Admin sein.
 | `!status` | `zustand` | Admin | Technischer Zustand (Verbindung, Speicher, KI) |
 | `!server` | `system`, `sysinfo` | **Owner** | Systeminformationen des Servers |
 | `!stats` | `statistik`, `zahlen`, `counter` | alle | Nutzungsstatistik (Nachrichten, Befehle, Fehler) |
+| `!dashboard` | `controlcenter`, `cc` | **Owner** | Status des Control Centers (Adresse, Port, Token-Herkunft – nie das Token) |
 
 ### Chat & Text (KI)
 
@@ -525,6 +558,7 @@ muss Admin sein.
 | `!translate` | `übersetzen`, `tr` | alle | Text in eine andere Sprache übersetzen |
 | `!summarize` | `zusammenfassen`, `summary` | alle | Text in wenigen Sätzen zusammenfassen |
 | `!write` | `schreiben`, `formuliere` | alle | Text nach einer Vorgabe formulieren |
+| `!ai` | `aicore` | alle | Status der AI Core, `!ai ask <Frage>`, `!ai transcribe` (Antwort auf Sprachnachricht) |
 
 ¹ In Gruppen nur Gruppen-Admins oder der Owner.
 
@@ -641,6 +675,33 @@ Dazu kommen `XP_MIN_LENGTH` (zu kurze Nachrichten bringen nichts) und
 
 ---
 
+## Control Center (Dashboard)
+
+SyrakBot 4.0 bringt ein eigenes Web-Dashboard mit – direkt mit dem Bot verbunden und
+ausschließlich mit echten Live-Daten.
+
+```env
+DASHBOARD_ENABLED=true
+DASHBOARD_HOST=127.0.0.1
+DASHBOARD_PORT=3000
+DASHBOARD_TOKEN=
+DASHBOARD_STREAM_INTERVAL_MS=2000
+```
+
+Beim Start ist das Dashboard unter `http://127.0.0.1:3000` erreichbar. Ist
+`DASHBOARD_TOKEN` leer, wird ein Token erzeugt und nach `data/dashboard-token` geschrieben
+(Rechte `0600`). Mit diesem Token meldest du dich im Browser an.
+
+Das Dashboard zeigt Verbindungsstatus, Uptime, Nachrichten-/Befehlszähler, Fehler, aktive
+Gruppen, Systemlast, Aktivitätsverlauf und erlaubt das Umschalten der Gruppen-Einstellungen
+(Willkommen, Abschied, Anti-Link, KI-Chatmodus). Der Owner-Befehl `!dashboard` nennt
+Adresse, Port und Token-Herkunft, aber niemals das Token selbst.
+
+Vollständige Dokumentation inkl. API-Referenz und Sicherheitsdetails:
+[`docs/DASHBOARD.md`](docs/DASHBOARD.md).
+
+---
+
 ## Chat-Modus (KI)
 
 Der Chatmodus ist die einzige Funktion, bei der der Bot **ohne Befehl** antwortet.
@@ -685,6 +746,45 @@ also Neustarts.
 Ist kein KI-Anbieter konfiguriert (`AI_PROVIDER=none` oder kein Schlüssel), bleibt der
 Chatmodus deaktiviert und `!chat on` antwortet mit einem Hinweis. **Der Bot läuft
 ansonsten normal weiter** – alle nicht-KI-Befehle funktionieren uneingeschränkt.
+
+---
+
+## Syrak AI Core
+
+Die AI Core ist die KI-Schicht des Bots. Sie ist **optional**: Ohne API-Key bleibt der Bot
+voll funktionsfähig und antwortet ehrlich, dass die KI nicht konfiguriert ist – es werden
+niemals erfundene Antworten als Fakten ausgegeben.
+
+- `!ai` bzw. `!ai status` zeigt Anbieter, Modell und ob ein API-Key gesetzt ist (ohne den
+  Key selbst).
+- `!ai ask <Frage>` stellt eine Frage an die KI.
+- `!ai transcribe` transkribiert eine Sprachnachricht (als Antwort darauf), sofern
+  `AI_TRANSCRIBE_MODEL` konfiguriert ist.
+- Im Chat-Modus werden Sprachnachrichten – wenn Transkription konfiguriert ist –
+  transkribiert und in den Gesprächskontext einbezogen.
+
+Neue Variablen:
+
+| Variable | Bedeutung |
+| --- | --- |
+| `AI_TRANSCRIBE_MODEL` | Modell für `/audio/transcriptions` (z. B. `whisper-1`); leer = deaktiviert |
+| `AI_VOICE_MAX_BYTES` | Maximale Größe einer Sprachnachricht (Standard 16 MB) |
+
+API-Keys werden ausschließlich über Umgebungsvariablen gesetzt und nie im Repository oder
+Dashboard angezeigt.
+
+---
+
+## Owner-Profil
+
+`!owner` zeigt zusätzlich zur Kontaktkarte ein konfigurierbares Profil aus
+`config/owner.json` (Vorlage: `config/owner.example.json`). Felder: Name, Rolle, Über mich,
+Interessen, Kenntnisse, Projekte, aktuelle Arbeit, Vision, Status und Kontaktmöglichkeiten.
+Kontaktdaten erscheinen nur, wenn sie explizit eingetragen sind; es werden keine
+Telefonnummern, Adressen oder Secrets automatisch veröffentlicht und keine Daten erfunden.
+Die Datei ist in `.gitignore` und gehört nicht ins Repository.
+
+Details: [`docs/OWNER-PROFILE.md`](docs/OWNER-PROFILE.md).
 
 ---
 
@@ -811,9 +911,9 @@ Start abzubrechen.
 ## Tests
 
 ```bash
-npm test           # alle 339 Tests
-npm run check      # Syntaxprüfung aller 88 JS-Dateien
-npm run commands   # Befehlsregister ausgeben (57 Befehle)
+npm test           # alle 407 Tests
+npm run check      # Syntaxprüfung aller 95 JS-Dateien
+npm run commands   # Befehlsregister ausgeben (58 Befehle)
 ```
 
 | Suite | Tests | Inhalt |
@@ -834,6 +934,10 @@ npm run commands   # Befehlsregister ausgeben (57 Befehle)
 | `session.test.js` | 6 | Session wird archiviert, niemals gelöscht |
 | `leveling.test.js` | 29 | XP-Kurve, Level-Berechnung, XP pro Nachricht, Trennung pro Chat, Spam-Schutz, Persistenz über Neustart, `!rank`/`!top`/`!level`/`!profile`/`!daily` |
 | `owner.test.js` | 10 | `!owner` und `!info` für alle vier Owner-Quellen – der behobene Bug |
+| `telemetry.test.js` | 15 | Telemetrie: Zähler, Aktivitäten, Fehler, Gruppen, Verlauf, Sanitizing, Subscribe |
+| `owner-profile.test.js` | 17 | Owner-Profil: Laden, Normalisieren, Rendering, Datenschutz |
+| `ai-core.test.js` | 15 | AI Core: Einstellungen ohne Secrets, Fehlercodes, Sprachnachrichten/Transkription |
+| `dashboard.test.js` | 21 | Control Center: Auth, Cookies, API, Einstellungen, Security-Header, Pfad-Traversal, Rate-Limit, SSE, Token-Datei |
 
 > **Hinweis zur Aussagekraft:** Die Tests laufen gegen den echten Handler mit einem
 > Fake-Socket. Sie prüfen Logik, Rechte und Nachrichtenaufbau – **nicht** eine echte

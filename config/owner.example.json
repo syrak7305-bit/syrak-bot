@@ -1,0 +1,32 @@
+{
+  "name": "Dein Name",
+  "role": "Projektinhaber und Entwickler von SyrakBot",
+  "project": "SyrakBot",
+  "about": "Kurze Beschreibung über dich. Dieser Text erscheint bei !owner unter ÜBER MICH.",
+  "interests": [
+    "Programmierung",
+    "WhatsApp-Bots",
+    "Open Source"
+  ],
+  "skills": [
+    "JavaScript / Node.js",
+    "Python",
+    "Linux & Termux"
+  ],
+  "projects": [
+    {
+      "name": "SyrakBot",
+      "description": "Modularer WhatsApp-Bot mit KI-Chatmodus und Control Center."
+    }
+  ],
+  "currentWork": [
+    "SyrakBot 4.0 – Control Center & AI Core"
+  ],
+  "vision": "Ein Bot, der Gruppenarbeit einfacher macht und sich leicht erweitern lässt.",
+  "status": "In aktiver Entwicklung",
+  "contact": {
+    "github": "https://github.com/syrak7305-bit/syrak-bot",
+    "email": "optional@example.com",
+    "website": "https://example.com"
+  }
+}

@@ -41,6 +41,8 @@ const { ConversationHistory } = require('./lib/chat-mode');
 const { ReminderService } = require('./lib/reminders');
 const { createHandler, IGNORED_CHAT_SUFFIXES } = require('./lib/handler');
 const { createConnectionManager } = require('./lib/connection-manager');
+const { createTelemetry } = require('./lib/telemetry');
+const { createDashboardServer } = require('./lib/dashboard/server');
 const { renderQr } = require('./lib/qr');
 const { createGreetingSender } = require('./lib/greetings');
 const { archiveSession } = require('./lib/session');
@@ -74,6 +76,7 @@ let lockAcquired = false;
 let memoryTimer = null;
 let cleanupTimer = null;
 let statsTimer = null;
+let groupTimer = null;
 
 /* -------------------------------------------------------------------------- */
 /*  Persistenz / Dienste                                                       */
@@ -82,6 +85,9 @@ let statsTimer = null;
 const store = new Store(config.stateFile, { logger });
 
 const ai = createAi({ config, logger });
+
+/** Telemetrie für das Control Center (nur Metadaten, keine Nachrichteninhalte). */
+const telemetry = createTelemetry({ config, logger });
 
 const chatHistory = new ConversationHistory({
   maxTurns: config.chatMode?.maxTurns || 12,
@@ -134,6 +140,28 @@ async function getGroupMetadata(jid, force = false) {
   } catch (error) {
     logger.warn({ err: error, jid }, 'Gruppen-Metadaten konnten nicht geladen werden');
     return cached?.data || null;
+  }
+}
+
+/**
+ * Aktualisiert die Gruppenliste für das Control Center.
+ * Fehler werden nur geloggt - die Telemetrie ist Beiwerk.
+ */
+async function refreshGroups() {
+  const socket = sock || (handler && handler.socket);
+  if (!socket || typeof socket.groupFetchAllParticipating !== 'function') return;
+
+  try {
+    const data = await socket.groupFetchAllParticipating();
+    const list = Object.entries(data || {}).map(([jid, meta]) => ({
+      jid,
+      subject: meta?.subject,
+      participants: meta?.participants,
+      isCommunity: meta?.isCommunity,
+    }));
+    telemetry.setGroups(list);
+  } catch (error) {
+    logger.debug({ err: error }, 'Gruppenliste konnte nicht geladen werden');
   }
 }
 
@@ -203,6 +231,8 @@ handler = createHandler({
   getSocket: () => sock,
   reminders,
   chatHistory,
+  telemetry,
+  getDashboard: () => dashboardServer,
 });
 
 /**
@@ -299,6 +329,7 @@ const connectionManager = createConnectionManager({
           `(${jids.length} Identität(en) erkannt).`,
       );
     }
+    refreshGroups().catch(() => {});
   },
   onClose: (statusCode) => {
     logger.debug({ statusCode }, 'Verbindung geschlossen – Reconnect übernimmt der Manager.');
@@ -310,6 +341,24 @@ const connectionManager = createConnectionManager({
   onFatal: () => {
     shutdown('connection-replaced').catch(() => {});
   },
+  onState: (state, info) => {
+    telemetry.setConnection(state, info);
+  },
+});
+
+/**
+ * Control Center - HTTP-Server mit Token-Auth, SSE und statischem Frontend.
+ * Nur Node-Bordmittel, damit es auf Termux/Android läuft.
+ */
+const dashboardServer = createDashboardServer({
+  config,
+  logger,
+  store,
+  telemetry,
+  ai,
+  getStats: () => handler.getStats(),
+  getCommands: () => commands,
+  getGroups: () => telemetry.getGroups(),
 });
 
 /**
@@ -537,9 +586,16 @@ async function shutdown(reason = 'signal') {
   }
 
   try {
+    await dashboardServer.stop();
+  } catch (error) {
+    logger.error({ err: error }, 'Control Center konnte nicht gestoppt werden');
+  }
+
+  try {
     if (cleanupTimer) clearInterval(cleanupTimer);
     if (memoryTimer) clearInterval(memoryTimer);
     if (statsTimer) clearInterval(statsTimer);
+    if (groupTimer) clearInterval(groupTimer);
     handler.cleanup();
     handler.flushStats();
     reminders.stop();
@@ -615,6 +671,12 @@ function startBackgroundTasks() {
     }
   }, 60 * 1000);
   statsTimer.unref?.();
+
+  // Gruppenliste für das Control Center alle 5 Minuten aktualisieren.
+  groupTimer = setInterval(() => {
+    refreshGroups().catch(() => {});
+  }, 5 * 60 * 1000);
+  groupTimer.unref?.();
 }
 
 /* -------------------------------------------------------------------------- */
@@ -676,6 +738,15 @@ async function main() {
     );
   }
 
+  try {
+    const dashboard = await dashboardServer.start();
+    if (dashboard) {
+      logger.info(`Control Center erreichbar unter ${dashboard.url}`);
+    }
+  } catch (error) {
+    logger.error({ err: error }, 'Control Center konnte nicht gestartet werden');
+  }
+
   await start();
 }
 
@@ -709,6 +780,9 @@ module.exports = {
   ai,
   reminders,
   connectionManager,
+  telemetry,
+  dashboardServer,
+  refreshGroups,
   permissions,
   helpers: helpersApi,
   config,
