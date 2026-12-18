@@ -10,6 +10,9 @@
  * eingerichtet – obwohl der Absender selbst als Owner erkannt wurde.
  */
 
+const path = require('node:path');
+const { loadOwnerProfile, renderOwnerProfile } = require('../lib/owner-profile');
+
 module.exports = {
   name: 'owner',
   aliases: ['creator', 'besitzer', 'inhaber', 'ownerinfo'],
@@ -18,7 +21,7 @@ module.exports = {
   category: 'Info',
 
   async execute(ctx) {
-    const { config, helpers, reply, send, prefix } = ctx;
+    const { config, helpers, reply, send, prefix, logger } = ctx;
 
     const summary =
       typeof config.getOwnerSummary === 'function'
@@ -42,6 +45,23 @@ module.exports = {
           'automatisch der Owner.',
       );
       return;
+    }
+
+    // ---- Owner-Profil (config/owner.json) --------------------------------
+    // Wird VOR der Kontaktkarte gesendet. Fehlt die Datei, wird nichts
+    // erfunden – dann bleibt es bei der bisherigen Ausgabe.
+    const profileFile =
+      config.ownerProfileFile || path.join(__dirname, '..', 'config', 'owner.json');
+    const loaded = loadOwnerProfile(profileFile, { logger });
+
+    if (loaded.profile) {
+      await reply(
+        renderOwnerProfile(loaded.profile, {
+          config,
+          prefix,
+          ownerName: config.ownerDisplayName,
+        }),
+      );
     }
 
     // ---- Owner mit Telefonnummer → echte Kontaktkarte(n) -----------------

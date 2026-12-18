@@ -15,9 +15,13 @@ sessions/
 .env.*
 !.env.example
 
-# Laufzeitdaten (Zustand, Erinnerungen, Instanz-Lock)
+# Laufzeitdaten (Zustand, Erinnerungen, Instanz-Lock, Dashboard-Token)
 data/
 *.lock
+
+# Lokale Owner-Profil-Konfiguration (persönliche Daten – nicht einchecken!)
+config/owner.json
+owner-profile.json
 
 # Logs
 logs/

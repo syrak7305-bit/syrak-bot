@@ -1,78 +1,62 @@
-# SyrakBot 3.2 – Arbeitsplan (Übernahme durch neuen Agenten)
+# SyrakBot 4.0 – Arbeitsplan (Control Center & AI Core)
 
 ## 0. Bestandsaufnahme (erledigt)
-- [x] Repository geklont, Branch `main` (Commit ce7cdd3), Git-Status sauber
-- [x] 32 Befehle / 110 Registry-Einträge bestätigt
-- [x] 217 Tests laufen grün (`npm test`)
-- [x] Angefangene Arbeiten geprüft: `dice.js`, `hash`, `b64`, `password`, `timestamp`, FAQ existieren **nicht**
-- [x] Baileys 7.2.3 Quellcode zu `fromMe` / `emitOwnEvents` analysiert
+- [x] Repository geklont, Branch `main` (Commit 956bf56), Struktur geprüft
+- [x] `README.md`, `todo.md` (3.2), `CHANGELOG-3.3.md` gelesen
+- [x] 56 Befehlsdateien, 28 lib-Module, 17 Testdateien erfasst
+- [x] Baseline: `npm test` → 339 Tests grün
+- [x] Bestehende Architektur (index.js → handler → commands, Store, AI, Chat-Modus) analysiert
 
-## 1. Kritischer Fehler: Nachrichten werden nie verarbeitet (erledigt)
-- [x] `index.js`: `handler.handleMessage(socket, msg)` → falsches Argument
-- [x] `index.js`: `handler.handleMessagesUpsert(socket, payload)` → falsches Argument
-- [x] Regressionstest, der die Verdrahtung aus `index.js` prüft (`test/wiring.test.js`)
+## 1. Architektur & Konfiguration
+- [x] `config.js`: Version 4.0.0, Dashboard-Konfiguration, Owner-Profil-Datei, AI-Transkription
+- [x] `package.json`: Version 4.0.0
+- [x] `.env.example` um Dashboard-/AI-/Owner-Profil-Variablen erweitern
+- [x] `.gitignore`: lokale Owner-Profil-Datei ignorieren
 
-## 2. Owner-eigene Nachrichten (erledigt)
-- [x] Eigenes Nachrichtenverhalten end-to-end simulieren (DM + Gruppe, fromMe)
-- [x] LID/PN-Zuordnung und `OWNER_AUTO_SELF` verifizieren
-- [x] Anti-Schleifen-Schutz verifizieren (eigene Bot-Antwort löst keinen Befehl aus)
-- [x] Diagnose-Logging für übersprungene eigene Nachrichten
+## 2. Telemetrie (lib/telemetry.js)
+- [x] Verbindungsstatus, Aktivitäten, Fehlerprotokoll, aktive Gruppen, Verlaufsproben
+- [x] Datenschutz: keine Nachrichteninhalte, keine DM-Nummern, Sanitizing
+- [x] Subscribe/Emit für Live-Updates
 
-## 3. Begrüßung/Abschied tatsächlich senden (erledigt)
-- [x] `group-participants.update` in `index.js` auswerten
-- [x] `lib/greetings.js`: Sender für join/leave ergänzen
-- [x] Tests
+## 3. AI Core (lib/ai.js + lib/voice.js)
+- [x] `getSettings()` (ohne Secrets), `isTranscriptionConfigured()`, `transcribe()`
+- [x] Sprachnachrichten: Download + Transkription + ehrliche Fehlermeldung
+- [x] Handler: Sprachnachrichten im Chat-Modus analysieren, Kontext nutzen
+- [x] Neuer Befehl `!ai` (Status / Frage / Einstellungen)
 
-## 4. Utility-Befehle fertigstellen (erledigt)
-- [x] `hash`, `b64`, `password`, `timestamp`
+## 4. Owner-Profil (lib/owner-profile.js + commands/owner.js)
+- [x] Konfigurationsdatei `config/owner.json` (Beispiel `config/owner.example.json`)
+- [x] Alle Felder: Name, Rolle, Über mich, Interessen, Kenntnisse, Projekte, aktuelle Arbeit, Vision, Kontakt (nur explizit)
+- [x] `!owner`: Profil + bestehende Kontaktkarte, keine erfundenen Daten, keine Auto-Telefonnummern
+- [x] Bestehende Owner-Rechte unverändert
 
-## 5. Entertainment (erledigt)
-- [x] `dice`, `coinflip`, `8ball`, `rps`
+## 5. Control Center (lib/dashboard/server.js + dashboard/)
+- [x] HTTP-Server nur mit Node-Bordmitteln, Token-Auth, Rate-Limit, Security-Header
+- [x] API: overview, groups, commands, activity, errors, settings (GET/POST), stream (SSE), health
+- [x] Einstellungen verwalten (Gruppen-Toggles, persistiert im Store)
+- [x] Frontend: Dark-Mode, Animationen, responsiv, Login, Live-Updates
+- [x] index.js: Server starten/stoppen, Gruppenliste aktualisieren, Verbindungsstatus melden
+- [x] Neuer Befehl `!dashboard` (nur Owner, ohne Token)
 
-## 6. FAQ- und Wissenssystem (erledigt)
-- [x] `lib/faq.js` (kuratierte Themen, Keyword-Matching, keine Erfindungen)
-- [x] `!faq` (list/thema/suche)
-- [x] Unbekannte Frage → Themenvorschlag statt Halluzination
+## 6. Tests
+- [x] `test/telemetry.test.js`
+- [x] `test/owner-profile.test.js`
+- [x] `test/ai-core.test.js`
+- [x] `test/voice.test.js`
+- [x] `test/dashboard.test.js`
+- [x] Alle bestehenden Tests weiter grün
 
-## 7. Gruppenverwaltung / Moderation (erledigt)
-- [x] `settings` (pro Gruppe), `antilink`, `warn`/`warns`/`unwarn`, `del`
-- [x] Handler-Hooks für Antilink + Warnungen
-- [x] Bugfix: `delete` im `updateChat`-Patch wirkte nicht (mergeDeep) → Warnungen werden auf 0 gesetzt
+## 7. Qualitätssicherung
+- [x] `npm test`
+- [x] `npm run check`
+- [x] `npm run commands`
+- [x] `npm audit`
+- [x] Fehler beheben
 
-## 8. Info / Statistik (erledigt)
-- [x] `stats` (Befehlszähler, Nachrichten, Gruppen)
-
-## 9. Tests & Prüfung (erledigt)
-- [x] Neue Tests für alle neuen Befehle (`test/new-commands-3.2.test.js`)
-- [x] `npm test` → 300/300 grün
-- [x] `npm run check` → 77 Dateien OK
-- [x] `npm run commands` → 48 Befehle
-
-## 10. Stabilität & Sicherheit
-- [x] Handler/Connection/Store/Timer-Review, Fixes
-      (connection-manager: Backoff+Jitter, 401/500/440/515, ein Reconnect-Timer;
-       index.js: Socket-Listener vor Neustart abräumen, Start-Guard, Timer mit
-       `unref`, Shutdown-Reihenfolge; store.js: atomares Schreiben + Quarantäne
-       für kaputte Dateien; logger.js: Redaction; reminders.js: MAX_TIMEOUT-
-       Stückelung; handler.js: DM-Telefonnummer nicht mehr im Fehler-Log)
-- [x] Keine Secrets, keine echten Nummern, `.env`/`auth_info` ignoriert
-      (`.gitignore` geprüft, `git status` enthält keine Session-/Env-Dateien)
-
-## 11. 24/7-Betrieb
-- [x] `ecosystem.config.js` härten, DEPLOYMENT.md + kostenlose Hosting-Optionen
-      (fork/1 Instanz, 600M-Restart, `--max-old-space-size=512`, Backoff,
-       kill_timeout 15s; DEPLOYMENT.md Abschnitt 10b mit Oracle/GCP/AWS/Pi/Termux
-       und expliziter Liste der untauglichen Anbieter)
-
-## 12. Abschluss
-- [x] Version 3.2.0, CHANGELOG, README, Übergabebericht
-      (config.js + package.json = 3.2.0, CHANGELOG-3.2.md, UEBERGABE-3.2.md,
-       README-Struktur auf 23 lib-Module / 48 Befehle / 14 Suiten / 300 Tests)
-- [x] Branch pushen, PR erstellen, Bericht liefern
-      (Branch `feature/syrakbot-3.2`)
-
-## Verifikation (letzter Lauf)
-- `npm test` → 300 Tests, 300 pass, 0 fail
-- `npm run check` → 77 Dateien in Ordnung
-- `npm run commands` → 48 Befehle (47 sichtbar, 1 versteckt)
-- `npm audit` → 0 vulnerabilities
+## 8. Dokumentation & Abschluss
+- [x] `CHANGELOG-4.0.md`
+- [x] `ABSCHLUSSBERICHT-4.0.md`
+- [x] `README.md` aktualisieren
+- [x] `docs/DASHBOARD.md`
+- [x] `docs/OWNER-PROFILE.md`
+- [ ] Branch pushen, PR erstellen, Ergebnis liefern

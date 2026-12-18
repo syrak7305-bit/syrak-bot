@@ -82,10 +82,16 @@ const config = {
   /* ------------------------------------------------------------------ */
 
   /** Version – wird in !about / !status angezeigt */
-  version: '3.3.0',
+  version: '4.0.0',
 
   /** Anzeigename des Bots */
   botName: (process.env.BOT_NAME || 'SyrakBot').trim(),
+
+  /** Kurzbeschreibung des Projekts (für !owner / Dashboard) */
+  description: (
+    process.env.BOT_DESCRIPTION ||
+    'Modularer WhatsApp-Bot mit KI-Chatmodus, Control Center und konfigurierbarem Owner-Profil.'
+  ).trim(),
 
   /** Befehlspräfix */
   prefix: process.env.BOT_PREFIX || '!',
@@ -134,6 +140,18 @@ const config = {
 
   /** Repository-Link für !about */
   repoUrl: process.env.REPO_URL || 'https://github.com/syrak7305-bit/syrak-bot',
+
+  /**
+   * Eigene Owner-Profil-Konfiguration (JSON).
+   *
+   * Alle Angaben für `!owner` (Über mich, Projekte, Vision …) kommen aus dieser
+   * Datei. Fehlt sie, werden nur die sicheren Standardwerte verwendet
+   * (Anzeigename + Rolle) – es werden niemals persönliche Daten erfunden.
+   *
+   * Die Datei gehört nicht ins Repository: `config/owner.json` ist gitignored,
+   * eine Vorlage liegt unter `config/owner.example.json`.
+   */
+  ownerProfileFile: process.env.OWNER_PROFILE_FILE || path.join(__dirname, 'config', 'owner.json'),
 
   /* ------------------------------------------------------------------ */
   /*  Gruppen-Betrieb                                                    */
@@ -306,6 +324,47 @@ const config = {
 
     /** Timeout pro Anfrage (ms) */
     timeoutMs: toNumber(process.env.AI_TIMEOUT_MS, 30000, 2000),
+
+    /**
+     * Modell für Sprachnachrichten-Transkription (OpenAI-kompatible
+     * `/audio/transcriptions`-API, z. B. `whisper-1`).
+     *
+     * Leer = Transkription deaktiviert. Ohne diesen Wert bleibt der Bot
+     * voll funktionsfähig und antwortet bei Sprachnachrichten ehrlich, dass
+     * die Analyse nicht konfiguriert ist.
+     */
+    transcribeModel: process.env.AI_TRANSCRIBE_MODEL || '',
+
+    /** Maximale Größe einer Sprachnachricht in Bytes (Standard 16 MB) */
+    voiceMaxBytes: toNumber(process.env.AI_VOICE_MAX_BYTES, 16 * 1024 * 1024, 1024),
+  },
+
+  /* ------------------------------------------------------------------ */
+  /*  Control Center (Web-Dashboard)                                     */
+  /* ------------------------------------------------------------------ */
+
+  dashboard: {
+    /** Dashboard aktiv? (Standard: an, nur lokal erreichbar) */
+    enabled: toBool(process.env.DASHBOARD_ENABLED, true),
+
+    /** Bind-Adresse. 127.0.0.1 = nur lokal; 0.0.0.0 = im Netzwerk erreichbar */
+    host: process.env.DASHBOARD_HOST || '127.0.0.1',
+
+    /** Port des Dashboards */
+    port: (() => {
+      const value = Number(process.env.DASHBOARD_PORT);
+      return Number.isInteger(value) && value >= 1 && value <= 65535 ? value : 3000;
+    })(),
+
+    /**
+     * Zugangstoken. Leer = beim Start wird ein zufälliges Token erzeugt und
+     * nach `data/dashboard-token` geschrieben (Rechte 0600). Secrets gehören
+     * ausschließlich in die Umgebung, nie ins Repository.
+     */
+    token: process.env.DASHBOARD_TOKEN || '',
+
+    /** Intervall für Live-Updates per SSE (ms) */
+    streamIntervalMs: toNumber(process.env.DASHBOARD_STREAM_INTERVAL_MS, 2000, 500),
   },
 
   /* ------------------------------------------------------------------ */
