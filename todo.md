@@ -59,4 +59,4 @@
 - [x] `README.md` aktualisieren
 - [x] `docs/DASHBOARD.md`
 - [x] `docs/OWNER-PROFILE.md`
-- [ ] Branch pushen, PR erstellen, Ergebnis liefern
+- [x] Branch pushen, PR erstellen, Ergebnis liefern
