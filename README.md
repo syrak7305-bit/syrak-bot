@@ -1,4 +1,4 @@
-# SyrakBot 4.0 🤖
+# SyrakBot 5.0 🤖
 
 Ein modularer, stabiler WhatsApp-Gruppenbot auf Basis von
 [`@whiskeysockets/baileys`](https://github.com/WhiskeySockets/Baileys) – gebaut für den
@@ -48,6 +48,37 @@ auf jede Nachricht antwortet.
 > **Neu in 3.0:** 32 Befehle statt 11, modulare `lib/`-Architektur, KI-Chatmodus,
 > Rechte-System pro Befehl, vollständige
 > Deployment-Dokumentation ([`DEPLOYMENT.md`](DEPLOYMENT.md)).
+
+---
+
+## Was ist neu in 5.0
+
+SyrakBot 5.0 erweitert den Bot um eine Plattform-Schicht, ohne bestehende Befehle zu
+entfernen:
+
+- **Automatisierungssystem:** Ankündigungen, Erinnerungen, Berichte, Workflows,
+  Ereignis- und Keyword-Regeln, zeitgesteuerte Aufgaben und Gruppenprofile
+  (`!automations`, `!schedule`, `!announce`, `!reminders`, `!workflow`, `!events`, `!reports`).
+- **Syrak Intelligence:** lokale, regelbasierte Vorschläge, Diagnose, Nutzungsanalyse,
+  Chat-Präferenzen und AI-Status – funktioniert vollständig ohne `AI_API_KEY`
+  (`!suggest`, `!diagnose`, `!insights`, `!preferences`, `!aistatus`).
+- **Gruppenfunktionen:** Gruppenprofil, Aktivität, Rankings, Challenges, Wettbewerbe,
+  Umfragen, Moderationsprotokoll und konfigurierbare Moderationsregeln
+  (`!groupstats`, `!activity`, `!groupchallenge`, `!competition`, `!polls`, `!modlog`,
+  `!groupconfig`, `!leaderboard`).
+- **Game Center:** Quiz, Trivia, Tageschallenge, Schere-Stein-Papier, Würfel, Erfolge,
+  Abzeichen und saisonale Rangliste – fair und ohne Echtgeld
+  (`!quiz`, `!trivia`, `!challenge`, `!achievements`, `!badges`, `!season`, `!gamecenter`).
+- **Control Center 2.0:** fünf Ansichten (Dashboard, Command Manager, Automation Manager,
+  AI Manager, System Manager), reparierter Login und Live-Status.
+- **Modulsystem:** einheitliche Erweiterungsschnittstelle mit Abhängigkeitsprüfung,
+  Isolation defekter Module, kontrolliertem Reload und Beispielmodul in `modules/`
+  (`!modules`).
+- **Sichere Backups:** `!backup` erstellt, prüft und stellt Backups der Zustandsdatei
+  wieder her – ohne WhatsApp-Auth-Daten und ohne Secrets.
+
+Details: [`CHANGELOG-5.0.md`](CHANGELOG-5.0.md) und
+[`ABSCHLUSSBERICHT-5.0.md`](ABSCHLUSSBERICHT-5.0.md).
 
 ---
 
@@ -657,6 +688,60 @@ Dazu kommen `XP_MIN_LENGTH` (zu kurze Nachrichten bringen nichts) und
 |---|---|---|---|
 | `!reload` | `neuladen` | **Owner**, versteckt | Alle Befehle neu laden |
 
+### Automatisierung
+
+| Befehl | Aliase | Rechte | Beschreibung |
+|---|---|---|---|
+| `!automations` | `auto`, `automation`, `automatisierung` | alle | Verwaltet Automatisierungen (Ankündigungen, Erinnerungen, Berichte, Regeln) |
+| `!schedule` | `zeitplan`, `plane` | alle | Legt zeitgesteuerte Aufgaben an (täglich, wöchentlich, Intervall) |
+| `!announce` | `ankündigung`, `ankuendigung` | Admin | Sendet oder plant eine Gruppenankündigung |
+| `!reminders` | `erinnerungen`, `erinnerungsliste` | alle | Zeigt und verwaltet deine Erinnerungen |
+| `!workflow` | `ablauf`, `workflows` | Admin | Erstellt und verwaltet mehrstufige, zeitversetzte Abläufe |
+| `!events` | `ereignisse`, `event` | Admin | Verwaltet ereignisbasierte Automatisierungen |
+| `!reports` | `berichte`, `report` | Admin | Verwaltet automatische Gruppenberichte |
+
+### Intelligence
+
+| Befehl | Aliase | Rechte | Beschreibung |
+|---|---|---|---|
+| `!suggest` | `vorschlag`, `vorschläge`, `tipp` | alle | Schlägt passende Befehle zu einer Eingabe vor |
+| `!diagnose` | `diag`, `check`, `prüfung` | Owner | Prüft die wichtigsten Systemkomponenten |
+| `!insights` | `analyse`, `einblicke`, `nutzung` | alle | Zeigt eine Nutzungsanalyse des Bots |
+| `!preferences` | `prefs`, `präferenzen` | alle | Zeigt und ändert die Intelligence-Einstellungen dieses Chats |
+| `!aistatus` | `ki-status`, `ai-status` | alle | Zeigt den Status des AI-Cores |
+
+### Gruppenfunktionen
+
+| Befehl | Aliase | Rechte | Beschreibung |
+|---|---|---|---|
+| `!groupstats` | `gruppenstats`, `gstats` | alle | Zeigt Statistiken und Profil dieser Gruppe |
+| `!activity` | `aktivität`, `aktivitaet` | alle | Zeigt die Aktivität der Gruppe |
+| `!groupchallenge` | `gruppenchallenge`, `gchallenge` | Admin | Erstellt und verwaltet Gruppen-Challenges |
+| `!competition` | `wettbewerb`, `comp` | Admin | Erstellt und verwaltet Gruppen-Wettbewerbe |
+| `!polls` | `umfragen`, `abstimmungen` | alle | Erstellt und wertet persistente Umfragen aus |
+| `!modlog` | `modprotokoll`, `moderation` | Admin | Zeigt das Moderationsprotokoll dieser Gruppe |
+| `!groupconfig` | `gruppenconfig`, `gruppenprofil` | Admin | Konfiguriert Gruppenprofil und Moderationsregeln |
+| `!leaderboard` | – | alle | Zeigt die Rangliste der Gruppe |
+
+### Game Center
+
+| Befehl | Aliase | Rechte | Beschreibung |
+|---|---|---|---|
+| `!quiz` | `quizfrage` | alle | Spielt ein Quiz mit lokalen Fragen |
+| `!trivia` | `wissensfrage`, `triviafrage` | alle | Spielt eine Trivia-Frage |
+| `!challenge` | `tageschallenge` | alle | Zeigt die tägliche Herausforderung |
+| `!achievements` | `erfolge`, `achievement` | alle | Zeigt deine Erfolge im Game Center |
+| `!badges` | `abzeichen`, `badge` | alle | Zeigt deine freigeschalteten Abzeichen |
+| `!season` | `saison`, `saisonrangliste` | alle | Zeigt die saisonale Rangliste |
+| `!gamecenter` | `gc`, `spiele`, `minigames` | alle | Zeigt die Übersicht des Game Centers |
+
+### System
+
+| Befehl | Aliase | Rechte | Beschreibung |
+|---|---|---|---|
+| `!modules` | `module`, `modul`, `erweiterungen` | alle/Owner | Zeigt und verwaltet die Module des Bots |
+| `!backup` | `backups`, `sicherung` | Owner | Erstellt, listet und stellt Backups der Bot-Datenbank wieder her |
+
 ### Beispiele
 
 ```text
@@ -677,8 +762,10 @@ Dazu kommen `XP_MIN_LENGTH` (zu kurze Nachrichten bringen nichts) und
 
 ## Control Center (Dashboard)
 
-SyrakBot 4.0 bringt ein eigenes Web-Dashboard mit – direkt mit dem Bot verbunden und
-ausschließlich mit echten Live-Daten.
+SyrakBot 5.0 bringt das **Control Center 2.0** mit – ein eigenes Web-Dashboard, direkt
+mit dem Bot verbunden und ausschließlich mit echten Live-Daten. Es bietet fünf Ansichten
+(Dashboard, Command Manager, Automation Manager, AI Manager, System Manager), einen
+reparierten Login und Live-Updates per SSE.
 
 ```env
 DASHBOARD_ENABLED=true

@@ -30,6 +30,14 @@
   box-sizing: border-box;
 }
 
+/* WICHTIG: Das HTML-Attribut `hidden` muss jedes Layout überstimmen.
+   Ohne diese Regel überschreiben `.login-screen { display:flex }` und
+   `.app { display:grid }` das Attribut – das Login-Fenster bliebe nach
+   erfolgreicher Anmeldung sichtbar (Login-Bug aus 4.0). */
+[hidden] {
+  display: none !important;
+}
+
 html,
 body {
   margin: 0;
@@ -1039,5 +1047,189 @@ a {
     animation-duration: 0.001ms !important;
     animation-iteration-count: 1 !important;
     transition-duration: 0.001ms !important;
+  }
+}
+
+/* --------------------------------------------------------------------------
+   Control Center 2.0 – Erweiterungen
+   -------------------------------------------------------------------------- */
+
+textarea.input {
+  resize: vertical;
+  min-height: 64px;
+  font-family: var(--font);
+}
+
+.btn-small {
+  padding: 7px 12px;
+  font-size: 0.82rem;
+  border-radius: var(--radius-sm);
+}
+
+.form-grid {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 12px 14px;
+  align-items: end;
+}
+
+.form-grid .field {
+  margin: 0;
+}
+
+.form-grid .btn {
+  grid-column: 1 / -1;
+  justify-self: start;
+}
+
+.form-grid .login-error {
+  grid-column: 1 / -1;
+  min-height: 0;
+}
+
+.item-row {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 12px;
+  padding: 12px 14px;
+  border: 1px solid var(--border);
+  border-radius: var(--radius-sm);
+  background: rgba(10, 17, 32, 0.55);
+}
+
+.item-row + .item-row {
+  margin-top: 8px;
+}
+
+.item-main {
+  min-width: 0;
+  flex: 1;
+}
+
+.item-title {
+  font-weight: 600;
+  font-size: 0.94rem;
+  word-break: break-word;
+}
+
+.item-meta {
+  font-size: 0.78rem;
+  color: var(--muted);
+  margin-top: 3px;
+  word-break: break-word;
+}
+
+.item-actions {
+  display: flex;
+  gap: 6px;
+  flex-wrap: wrap;
+  justify-content: flex-end;
+}
+
+.pill {
+  display: inline-block;
+  padding: 2px 8px;
+  border-radius: 999px;
+  font-size: 0.7rem;
+  font-weight: 600;
+  border: 1px solid var(--border-strong);
+  color: var(--muted);
+}
+
+.pill.on {
+  color: var(--ok);
+  border-color: rgba(34, 197, 94, 0.45);
+  background: rgba(34, 197, 94, 0.1);
+}
+
+.pill.off {
+  color: var(--err);
+  border-color: rgba(239, 68, 68, 0.45);
+  background: rgba(239, 68, 68, 0.08);
+}
+
+.command-card.disabled {
+  opacity: 0.55;
+}
+
+.command-card .card-actions {
+  margin-top: 10px;
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: 8px;
+}
+
+.status-list {
+  display: grid;
+  gap: 8px;
+}
+
+.status-row {
+  display: flex;
+  justify-content: space-between;
+  gap: 12px;
+  padding: 9px 12px;
+  border: 1px solid var(--border);
+  border-radius: var(--radius-sm);
+  background: rgba(10, 17, 32, 0.5);
+  font-size: 0.86rem;
+}
+
+.status-row .label {
+  color: var(--muted);
+}
+
+.status-row .value {
+  font-weight: 600;
+  text-align: right;
+  word-break: break-word;
+}
+
+.status-row .value.ok {
+  color: var(--ok);
+}
+
+.status-row .value.err {
+  color: var(--err);
+}
+
+.bar-row {
+  margin-bottom: 10px;
+}
+
+.bar-head {
+  display: flex;
+  justify-content: space-between;
+  font-size: 0.8rem;
+  color: var(--muted);
+  margin-bottom: 4px;
+}
+
+.bar-track {
+  height: 8px;
+  border-radius: 999px;
+  background: rgba(110, 150, 255, 0.12);
+  overflow: hidden;
+}
+
+.bar-fill {
+  height: 100%;
+  border-radius: 999px;
+  background: linear-gradient(90deg, var(--accent), var(--accent-2));
+}
+
+@media (max-width: 700px) {
+  .form-grid {
+    grid-template-columns: 1fr;
+  }
+
+  .item-row {
+    flex-direction: column;
+  }
+
+  .item-actions {
+    justify-content: flex-start;
   }
 }
